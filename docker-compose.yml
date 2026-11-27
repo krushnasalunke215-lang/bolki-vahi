@@ -1,0 +1,14 @@
+services:
+  bolki-vahi:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      # Optional. Leave empty and the app uses the browser's own speech.
+      - SARVAM_API_KEY=${SARVAM_API_KEY:-}
+    volumes:
+      - bolki-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  bolki-data:
