@@ -44,25 +44,63 @@ const EN = {
   nineteen: 19, twenty: 20, thirty: 30, forty: 40, fourty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
 };
 
+// Small number words in other Indian languages. Speech engines usually write amounts as digits in these languages,
+// so these cover the cases where they don't ("ஐந்து ஆயிரம்", "రెండు వందలు").
+const OTHER = {
+  // Bengali (নয় = 9 is left out: it also means "is not")
+  'এক': 1, 'দুই': 2, 'তিন': 3, 'চার': 4, 'পাঁচ': 5, 'ছয়': 6, 'সাত': 7, 'আট': 8, 'দশ': 10, 'বিশ': 20, 'পঞ্চাশ': 50, 'দু': 2,
+  // Tamil
+  'ஒன்று': 1, 'இரண்டு': 2, 'மூன்று': 3, 'நான்கு': 4, 'ஐந்து': 5, 'ஆறு': 6, 'ஏழு': 7, 'எட்டு': 8, 'ஒன்பது': 9, 'பத்து': 10,
+  // Telugu
+  'ఒకటి': 1, 'ఒక': 1, 'రెండు': 2, 'మూడు': 3, 'నాలుగు': 4, 'ఐదు': 5, 'ఆరు': 6, 'ఏడు': 7, 'ఎనిమిది': 8, 'తొమ్మిది': 9, 'పది': 10,
+  // Kannada
+  'ಒಂದು': 1, 'ಎರಡು': 2, 'ಮೂರು': 3, 'ನಾಲ್ಕು': 4, 'ಐದು': 5, 'ಆರು': 6, 'ಏಳು': 7, 'ಎಂಟು': 8, 'ಒಂಬತ್ತು': 9, 'ಹತ್ತು': 10,
+  // Gujarati
+  'એક': 1, 'બે': 2, 'ત્રણ': 3, 'ચાર': 4, 'પાંચ': 5, 'છ': 6, 'સાત': 7, 'આઠ': 8, 'નવ': 9, 'દસ': 10, 'બસો': 200,
+  // Malayalam
+  'ഒന്ന്': 1, 'രണ്ട്': 2, 'മൂന്ന്': 3, 'നാല്': 4, 'അഞ്ച്': 5, 'ആറ്': 6, 'ഏഴ്': 7, 'എട്ട്': 8, 'ഒമ്പത്': 9, 'പത്ത്': 10,
+  // Punjabi
+  'ਇੱਕ': 1, 'ਇਕ': 1, 'ਦੋ': 2, 'ਤਿੰਨ': 3, 'ਚਾਰ': 4, 'ਪੰਜ': 5, 'ਛੇ': 6, 'ਸੱਤ': 7, 'ਅੱਠ': 8, 'ਨੌਂ': 9, 'ਦਸ': 10,
+  // Odia
+  'ଏକ': 1, 'ଦୁଇ': 2, 'ତିନି': 3, 'ଚାରି': 4, 'ପାଞ୍ଚ': 5, 'ଛଅ': 6, 'ସାତ': 7, 'ଆଠ': 8, 'ନଅ': 9, 'ଦଶ': 10,
+};
+
 // Words that may sit inside an amount without ending it.
 const FILLERS = new Set(['रुपये', 'रुपया', 'रुपए', 'रुपय', 'रुपयांची', 'रुपयाची', 'रु', 'रू', 'आणि', 'व', 'और', 'फक्त', 'सिर्फ',
-  'rupees', 'rupee', 'rs', 'inr', 'and', 'only', 'जी', 'ताई', '₹']);
+  'rupees', 'rupee', 'rs', 'inr', 'and', 'only', 'जी', 'ताई', '₹',
+  'টাকা', 'ரூபாய்', 'ரூ', 'రూపాయలు', 'రూపాయి', 'రూ', 'ರೂಪಾಯಿ', 'ರೂ', 'રૂપિયા', 'રૂ', 'രൂപ', 'ਰੁਪਏ', 'ਰੁਪਈਏ', 'ଟଙ୍କା',
+  'আর', 'மற்றும்', 'మరియు', 'ಮತ್ತು', 'અને', 'ਅਤੇ', 'ଓ']);
 
 const MULT = { 'शंभर': 100, 'शे': 100, 'सौ': 100, 'hundred': 100, 'हजार': 1000, 'thousand': 1000, 'k': 1000,
-  'लाख': 100000, 'lakh': 100000, 'lakhs': 100000, 'lac': 100000, 'करोड': 10000000, 'कोटी': 10000000, 'crore': 10000000 };
+  'लाख': 100000, 'lakh': 100000, 'lakhs': 100000, 'lac': 100000, 'करोड': 10000000, 'कोटी': 10000000, 'crore': 10000000,
+  'நூறு': 100, 'వంద': 100, 'వందలు': 100, 'ನೂರು': 100, 'સો': 100, 'നൂറ്': 100, 'ਸੌ': 100, 'ଶହ': 100, 'শো': 100,
+  'হাজার': 1000, 'ஆயிரம்': 1000, 'వెయ్యి': 1000, 'వేలు': 1000, 'వేల': 1000, 'ಸಾವಿರ': 1000, 'હજાર': 1000,
+  'ആയിരം': 1000, 'ਹਜ਼ਾਰ': 1000, 'ਹਜਾਰ': 1000, 'ହଜାର': 1000,
+  'লাখ': 100000, 'லட்சம்': 100000, 'లక్ష': 100000, 'ಲಕ್ಷ': 100000, 'લાખ': 100000, 'ലക്ഷം': 100000, 'ਲੱਖ': 100000, 'ଲକ୍ଷ': 100000 };
+
+// Hundred words that mean 100 even with no number before them ("सौ" alone is left out: it is also an honorific).
+const STANDALONE_100 = new Set(['शंभर', 'hundred', 'நூறு', 'వంద', 'ನೂರು', 'നൂറ്']);
 
 const PREFIX_MODS = [['साडे', 'half'], ['साढे', 'half'], ['पावणे', 'less'], ['पौने', 'less'], ['सव्वा', 'quarter'], ['सवा', 'quarter']];
 const MOD_WORDS = { 'साडे': 'half', 'साढे': 'half', 'पावणे': 'less', 'पौने': 'less', 'सव्वा': 'quarter', 'सवा': 'quarter' };
 
-const DEV_DIGITS = '०१२३४५६७८९';
+// Zero digits of the Indian scripts: Devanagari, Bengali, Gurmukhi, Gujarati, Odia, Tamil, Telugu, Kannada, Malayalam.
+const ZEROS = [0x966, 0x9e6, 0xa66, 0xae6, 0xb66, 0xbe6, 0xc66, 0xce6, 0xd66];
+function asciiDigits(s) {
+  return s.replace(/\p{Nd}/gu, d => {
+    const c = d.codePointAt(0);
+    for (const z of ZEROS) if (c >= z && c <= z + 9) return String(c - z);
+    return d;
+  });
+}
 
-// Normalise Devanagari spelling so small differences still match.
+// Normalise spelling so small differences still match: nukta in every script, Devanagari and Gurmukhi nasal marks.
 export function norm(s) {
   return String(s || '')
     .normalize('NFC')
     .replace(/[\u200c\u200d]/g, '')
-    .replace(/\u093c/g, '') // nukta
-    .replace(/[\u0901\u0902]/g, '') // chandrabindu, anusvara
+    .replace(/[\u093c\u09bc\u0a3c\u0abc\u0b3c\u0cbc]/g, '') // nukta
+    .replace(/[\u0901\u0902\u0a02\u0a70]/g, '') // chandrabindu, anusvara, bindi, tippi
     .replace(/ऱ/g, 'र')
     .toLowerCase();
 }
@@ -76,12 +114,15 @@ MR.forEach((w, i) => add(w, i));
 HI.forEach((w, i) => add(w, i));
 for (const [w, v] of Object.entries(VARIANTS)) if (v !== null) add(w, v);
 for (const [w, v] of Object.entries(EN)) add(w, v);
+for (const [w, v] of Object.entries(OTHER)) add(w, v);
 
 const MULT_N = new Map(Object.entries(MULT).map(([k, v]) => [norm(k), v]));
 const MOD_N = new Map(Object.entries(MOD_WORDS).map(([k, v]) => [norm(k), v]));
 const PREFIX_N = PREFIX_MODS.map(([p, m]) => [norm(p), m]);
 const FILLERS_N = new Set([...FILLERS].map(norm));
-const HUNDRED_SUFFIX = norm('शे');
+const STANDALONE_N = new Set([...STANDALONE_100].map(norm));
+// "दोनशे" (Marathi), "ત્રણસો" (Gujarati), "তিনশো" (Bengali), "ଦୁଇଶହ" (Odia): a number fused with "hundred".
+const HUNDRED_SUFFIXES = ['शे', 'સો', 'শো', 'ଶହ'].map(norm);
 
 function applyMod(mod, n) {
   if (mod === 'half') return n + 0.5;
@@ -104,12 +145,13 @@ function wordValue(tok) {
     if (t.startsWith(p) && t.length > p.length) { mod = m; t = t.slice(p.length); break; }
   }
   let hundred = false;
-  if (t.endsWith(HUNDRED_SUFFIX) && t.length > HUNDRED_SUFFIX.length) {
-    hundred = true;
-    t = t.slice(0, -HUNDRED_SUFFIX.length);
-  } else if (mod && t === HUNDRED_SUFFIX) { // "सव्वाशे" = 1.25 x 100
-    hundred = true;
-    t = '';
+  if (!DICT.has(t)) {
+    for (const suf of HUNDRED_SUFFIXES) {
+      if (t.endsWith(suf) && t.length > suf.length && baseValue(t.slice(0, -suf.length)) !== null) {
+        hundred = true; t = t.slice(0, -suf.length); break;
+      }
+      if (mod && t === suf) { hundred = true; t = ''; break; } // "सव्वाशे" = 1.25 x 100
+    }
   }
   let n = t === '' ? (mod ? 1 : null) : baseValue(t);
   if (n === null || n === undefined) return null;
@@ -118,8 +160,7 @@ function wordValue(tok) {
 }
 
 function tokenize(text) {
-  let s = String(text || '');
-  s = s.replace(/[०-९]/g, d => String(DEV_DIGITS.indexOf(d)));
+  let s = asciiDigits(String(text || ''));
   s = s.replace(/(\d),(?=\d)/g, '$1'); // 1,500 and 1,00,000
   s = s.replace(/\/-/g, ' ');
   s = s.replace(/₹/g, ' ₹ ');
@@ -143,7 +184,7 @@ export function parseAmount(text) {
     if (MULT_N.has(tok)) {
       const m = MULT_N.get(tok);
       if (current === null && pendingMod === null && (m === 100)) {
-        if (tok === norm('शंभर') || tok === 'hundred') { current = 100; found = true; started = true; lastKind = 'mult'; }
+        if (STANDALONE_N.has(tok)) { current = 100; found = true; started = true; lastKind = 'mult'; }
         continue; // "सौ" before a name is an honorific, not a number
       }
       let base = current === null ? applyMod(pendingMod, 1) : current;

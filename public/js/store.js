@@ -3,6 +3,11 @@ import { demoState, defaultSettings } from './ledger.js';
 
 const KEY = 'bolkiVahi.v1';
 
+// The Sarvam key stays on this phone: it is never sent to our server or put in a backup file.
+export function shareable(state) {
+  return { ...state, settings: { ...state.settings, sarvamKey: '' } };
+}
+
 export class Store {
   constructor() {
     this.state = null;
@@ -18,14 +23,22 @@ export class Store {
     try { local = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { local = null; }
     try {
       const r = await fetch('api/state', { cache: 'no-store' });
-      if (r.ok) {
+      if (r.ok && (r.headers.get('content-type') || '').includes('json')) {
         this.server = true;
         const remote = await r.json();
-        if (remote && remote.groups && (!local || (remote.updatedAt || 0) > (local.updatedAt || 0))) local = remote;
+        if (remote && remote.groups && (!local || (remote.updatedAt || 0) > (local.updatedAt || 0))) {
+          remote.settings = { ...(remote.settings || {}), sarvamKey: (local && local.settings && local.settings.sarvamKey) || '' };
+          local = remote;
+        }
       }
     } catch (e) { this.server = false; }
     this.state = local && local.groups && local.groups.length ? local : demoState();
-    this.state.settings = { ...defaultSettings(), ...(this.state.settings || {}) };
+    const saved = this.state.settings || {};
+    this.state.settings = { ...defaultSettings(), ...saved };
+    if (!saved.v || saved.v < 2) { // older copies were slower and had no beep
+      Object.assign(this.state.settings, { v: 2, rate: 1.05, beep: true });
+    }
+    for (const g of this.state.groups) if (!g.lang) g.lang = 'mr';
     this.saveLocal();
     if (this.server) this.sync();
     if (typeof window !== 'undefined') window.addEventListener('online', () => this.sync());
@@ -57,7 +70,7 @@ export class Store {
     if (!this.server || this.syncing || !this.dirty) { this.setStatus(this.server ? (navigator.onLine === false ? 'offline' : 'synced') : 'local'); return; }
     this.syncing = true;
     try {
-      const r = await fetch('api/state', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(this.state) });
+      const r = await fetch('api/state', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(shareable(this.state)) });
       if (r.ok) { this.dirty = false; this.setStatus('synced'); } else this.setStatus('offline');
     } catch (e) { this.setStatus('offline'); }
     this.syncing = false;
@@ -65,8 +78,10 @@ export class Store {
 
   setStatus(s) { this.status = s; this.listeners.forEach(fn => fn(this.state)); }
 
-  reset() {
-    this.state = demoState();
+  reset(lang) {
+    const keepSettings = this.state.settings;
+    this.state = demoState(lang);
+    this.state.settings = { ...this.state.settings, ...keepSettings };
     this.save();
   }
 }

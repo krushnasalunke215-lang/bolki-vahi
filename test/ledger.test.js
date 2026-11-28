@@ -1,15 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { demoState, memberBalance, cashInHand, interestDue, splitPayment, startMeeting, setEntry, addLoan, meetingTotals,
-  panchasutra, summarySpeech, summaryText, newGroup } from '../public/js/ledger.js';
+  panchasutra, newGroup } from '../public/js/ledger.js';
+import { speakSummary, whatsappText } from '../public/js/i18n.js';
 
 test('demo group balances add up', () => {
-  const s = demoState();
-  const g = s.groups[0];
+  const g = demoState().groups[0];
   assert.equal(g.members.length, 12);
   assert.equal(g.meetings.length, 3);
-  const shanta = g.members[2];
-  const b = memberBalance(g, shanta.id);
+  const b = memberBalance(g, g.members[2].id);
   assert.equal(b.loanTaken, 5000);
   assert.equal(b.outstanding, 4000);
   assert.equal(b.interest, 95);
@@ -29,7 +28,7 @@ test('a new meeting: savings, repayment and a loan change the cash correctly', (
   m1.attendance = { [a.id]: true, [b.id]: true, [c.id]: false };
   setEntry(m1, a.id, 'savings', 200);
   setEntry(m1, b.id, 'savings', 200);
-  setEntry(m1, b.id, 'savings', 300); // re-asked answer replaces, never doubles
+  setEntry(m1, b.id, 'savings', 300); // a re-asked answer replaces, never doubles
   addLoan(m1, a.id, 2000);
   m1.status = 'closed';
   const t = meetingTotals(g, m1);
@@ -44,13 +43,13 @@ test('a new meeting: savings, repayment and a loan change the cash correctly', (
   assert.equal(checks.find(x => x.key === 'books').ok, true);
 });
 
-test('the read-back and the WhatsApp text include the totals', () => {
+test('the Marathi read-back and the WhatsApp text include the totals', () => {
   const g = demoState().groups[0];
   const last = g.meetings[2];
-  const say = summarySpeech(g, last);
+  const say = speakSummary('mr', g, last);
   assert.match(say, /बचत दोन हजार दोनशे रुपये/);
   assert.match(say, /अकरा हजार चारशे पंचवीस रुपये/);
-  const text = summaryText(g, last);
+  const text = whatsappText('mr', g, last);
   assert.match(text, /₹2,200/);
   assert.match(text, /₹11,425/);
 });

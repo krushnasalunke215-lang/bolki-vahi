@@ -57,11 +57,12 @@ async function loadState() {
   try { return JSON.parse(await readFile(DATA_FILE, 'utf8')); } catch (e) { return null; }
 }
 
-async function sarvamTTS(text, pace) {
+const LANG_OK = /^(hi|bn|ta|te|kn|ml|mr|gu|pa|od|en)-IN$/;
+async function sarvamTTS(text, pace, lang) {
   const r = await fetch(SARVAM + '/text-to-speech', {
     method: 'POST',
     headers: { 'api-subscription-key': SARVAM_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text: text.slice(0, 2500), language_code: 'mr-IN', model: 'bulbul:v3', speaker: process.env.SARVAM_SPEAKER || 'rupali',
+    body: JSON.stringify({ text: text.slice(0, 2500), language_code: LANG_OK.test(lang) ? lang : 'mr-IN', model: 'bulbul:v3', speaker: process.env.SARVAM_SPEAKER || 'priya',
       pace: Math.min(2, Math.max(0.5, Number(pace) || 0.9)) }),
   });
   if (!r.ok) throw new Error('sarvam tts ' + r.status);
@@ -69,13 +70,13 @@ async function sarvamTTS(text, pace) {
   return (j.audios || []).join('');
 }
 
-async function sarvamSTT(buf, type) {
+async function sarvamSTT(buf, type, lang) {
   const form = new FormData();
   const ext = /ogg/.test(type) ? 'ogg' : /mp4|m4a/.test(type) ? 'm4a' : /wav/.test(type) ? 'wav' : 'webm';
   form.append('file', new Blob([buf], { type: type || 'audio/webm' }), 'speech.' + ext);
   form.append('model', 'saaras:v4');
   form.append('mode', 'transcribe');
-  form.append('language_code', process.env.SARVAM_STT_LANG || 'mr-IN');
+  form.append('language_code', LANG_OK.test(lang) ? lang : 'mr-IN');
   const r = await fetch(SARVAM + '/speech-to-text', { method: 'POST', headers: { 'api-subscription-key': SARVAM_KEY }, body: form });
   if (!r.ok) throw new Error('sarvam stt ' + r.status);
   const j = await r.json();
@@ -115,14 +116,14 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/tts' && req.method === 'POST') {
       if (!SARVAM_KEY) return send(res, 503, { error: 'key not set' });
-      const { text, pace } = JSON.parse((await readBody(req, 20000)).toString('utf8'));
+      const { text, pace, lang } = JSON.parse((await readBody(req, 20000)).toString('utf8'));
       if (!text || typeof text !== 'string') return send(res, 400, { error: 'text required' });
-      return send(res, 200, { audio: await sarvamTTS(text, pace) });
+      return send(res, 200, { audio: await sarvamTTS(text, pace, lang) });
     }
     if (p === '/api/stt' && req.method === 'POST') {
       if (!SARVAM_KEY) return send(res, 503, { error: 'key not set' });
       const buf = await readBody(req, MAX_AUDIO);
-      return send(res, 200, { text: await sarvamSTT(buf, String(req.headers['content-type'] || '')) });
+      return send(res, 200, { text: await sarvamSTT(buf, String(req.headers['content-type'] || ''), url.searchParams.get('lang')) });
     }
     if (p.startsWith('/api/')) return send(res, 404, { error: 'unknown api' });
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'method not allowed' });

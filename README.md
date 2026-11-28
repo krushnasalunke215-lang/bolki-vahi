@@ -4,7 +4,7 @@
 
 Women's self-help groups (bachat gats) keep their money in a handwritten notebook that most members cannot read. In my two grandmothers' village groups in Maharashtra, one member writes for everyone. The rest hand over their savings and trust a book they can't check.
 
-Bolki Vahi runs the meeting by voice, in Marathi, on one shared phone:
+Bolki Vahi runs the meeting by voice on one shared phone, in **Marathi and 10 more Indian languages**: Hindi, English, Bengali, Tamil, Telugu, Kannada, Gujarati, Malayalam, Punjabi and Odia. Pick the language from the 🌐 menu on the home screen. Each language has its own demo group.
 
 1. The writer says **"बैठक सुरू करा"** (start the meeting).
 2. Attendance: the app calls each name, and the member says **"हजर"**.
@@ -28,14 +28,25 @@ Open **http://localhost:8080** in **Chrome or Edge**, then allow the microphone.
 - **No microphone?** Type what was said in the box under the mic, or use the ✓ / ✗ buttons and the number keypad. Every step works without voice.
 - **Speech recognition** uses the browser's own engine (Web Speech API, `mr-IN`, with a Hindi retry for numbers). It needs an internet connection. When it's unavailable, the app switches to the keypad.
 - **Voice:** the browser's Marathi voice if it has one (Android Chrome and Edge do), otherwise Hindi.
-- **Optional, better Marathi:** set `SARVAM_API_KEY` (see `.env.example`). The server then proxies Sarvam speech-to-text (`saaras:v4`) and text-to-speech (`bulbul:v3`). Without it, Settings shows "key not set" and everything still works.
+- **Optional, better Indian-language speech:** add a Sarvam API key, either in the app's Settings (saved only on that phone, and never sent to our server or put in backups) or as `SARVAM_API_KEY` on the server (see `.env.example`). The app then uses Sarvam speech-to-text (`saaras:v4`) and text-to-speech (`bulbul:v3`) in the chosen language. If Sarvam fails, it falls back to the browser. Without a key, Settings shows "key not set" and everything still works.
+
+## Languages
+
+| Language | Spoken meeting | Screens | Checked by |
+|---|---|---|---|
+| मराठी Marathi | ✓ | full | real bachat gat members (my grandmothers' groups) |
+| हिन्दी Hindi, English | ✓ | full | automated tests |
+| Bengali, Tamil, Telugu, Kannada, Gujarati, Malayalam, Punjabi, Odia | ✓ | meeting and home screens; other screens in English | automated tests; translations are machine-drafted and need a native speaker's review |
+
+The tests run a full 12-member meeting in every language (`tools/e2e_cdp.py`) and check that every spoken line exists and that the app understands its own suggested answers (`test/i18n.test.js`).
 
 Without Docker: `node server.js` (Node 20+). Tests: `npm test`.
 
 ## How it handles noise, accents and mixed languages
 
 - It never listens while it is speaking, and every amount is read back and confirmed.
-- Amounts are understood in Marathi, Hindi and English, in words or digits: `दोनशे`, `साडेतीनशे` (350), `पावणेदोनशे` (175), `दीड हजार` (1,500), `ढाई सौ` (250), `two fifty`, `₹२००`. There are 72 test phrases in `test/numbers.test.js`.
+- Listening stops as soon as a usable answer is heard ("दोनशे", "हो", "हजर"), instead of waiting for the speech engine to decide the person has finished. A short beep tells members when to speak.
+- Amounts are understood as digits in all 11 languages and their scripts (২০০, ௨௦௦, ૨૫૦…), and in words in Marathi, Hindi and English, plus simple number words in the other languages: `दोनशे`, `साडेतीनशे` (350), `पावणेदोनशे` (175), `दीड हजार` (1,500), `ढाई सौ` (250), `two fifty`, `₹२००`. There are 72 test phrases in `test/numbers.test.js`.
 - Names are matched by sound, so `सुनिता` finds सुनीता, `मीनाताईंना` finds मीना, and the honorific `सौ.` is ignored. When two names are close, it asks "सुनीता पाटील का?"
 - If a member says nothing, the app asks once more. If it still can't understand an answer, it opens a large keypad for the writer.
 - An unusual amount (more than 5× her usual saving, or over ₹10,000) gets an extra "खात्री आहे का?" before it is saved.

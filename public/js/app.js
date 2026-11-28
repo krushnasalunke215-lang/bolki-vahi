@@ -1,11 +1,11 @@
 // Bolki Vahi: screens and wiring.
-import { Store } from './store.js';
+import { Store, shareable } from './store.js';
 import { Voice } from './speech.js';
 import { MeetingFlow } from './flow.js';
 import { rupees } from './numbers.js';
-import { command, matchMember, polite } from './intents.js';
-import { activeMembers, memberBalance, cashInHand, meetingTotals, panchasutra, summarySpeech, summaryText, memberSpeech,
-  openMeeting, lastClosedMeeting, newGroup, uid } from './ledger.js';
+import { command, matchMember } from './intents.js';
+import { activeMembers, memberBalance, cashInHand, meetingTotals, openMeeting, lastClosedMeeting, newGroup, demoGroup, uid } from './ledger.js';
+import { LANGS, LANG_ORDER, langOf, tr, polite, sample, speakSummary, speakMember, whatsappText, ruleRows } from './i18n.js';
 
 const params = new URLSearchParams(location.search);
 const FAST = params.has('fast'); // tests: no speaking, no auto-listening
@@ -16,25 +16,31 @@ const store = new Store();
 let flow = null;
 let lastView = null;
 
-const en = () => store.state.settings.english !== false;
-const bi = (mr, e) => `<span class="mr">${mr}</span>${en() && e ? `<span class="en">${e}</span>` : ''}`;
+const L = () => langOf(store.group);
+const T = (k, ...a) => tr(L(), k, ...a);
+// A label in the group's language, with a small English hint under it.
+function bi(k, ...a) {
+  const lang = L();
+  const main = tr(lang, k, ...a);
+  const enText = tr('en', k, ...a);
+  const hint = lang !== 'en' && store.state.settings.english !== false && enText !== main;
+  return `<span class="mr">${esc(main)}</span>${hint ? `<span class="en">${esc(enText)}</span>` : ''}`;
+}
 const initial = name => esc((name || '?').trim().charAt(0));
-const dateMr = d => { try { return new Date(d).toLocaleDateString('mr-IN', { day: 'numeric', month: 'long', year: 'numeric' }); } catch (e) { return d; } };
+const dateFmt = d => { try { return new Date(d).toLocaleDateString(L() + '-IN', { day: 'numeric', month: 'long', year: 'numeric' }); } catch (e) { return d; } };
+const brand = () => (['mr', 'hi'].includes(L()) ? 'बोलकी वही' : 'Bolki Vahi');
 
 const voice = new Voice({
   onInterim: t => ui.heard(t),
   onState: s => ui.voiceState(s),
+  onNotice: k => ui.toast(T(k)),
   getSettings: () => store.state.settings,
+  getLang: () => L(),
 });
 
-// ---------- toasts and voice state ----------
 const ui = {
   heard(text) { const el = $('#heard'); if (el) el.textContent = text ? '“' + text + '”' : ''; },
-  voiceState(s) {
-    document.body.dataset.voice = s;
-    const mic = $('#mic');
-    if (mic) mic.setAttribute('aria-label', s === 'listening' ? 'ऐकत आहे' : s === 'speaking' ? 'बोलत आहे' : 'बोला');
-  },
+  voiceState(s) { document.body.dataset.voice = s; },
   toast(text) {
     const t = $('#toast');
     t.textContent = text;
@@ -46,59 +52,76 @@ const ui = {
   done(mt) { location.hash = '#/summary/' + mt.id; },
 };
 
-// ---------- header ----------
 function header(title, back = true) {
   const g = store.group;
   const dot = store.status === 'synced' ? 'ok' : store.status === 'offline' ? 'off' : 'local';
-  const dotLabel = { ok: 'सर्व्हरवर जतन · saved to server', off: 'ऑफलाइन, फोनवर जतन · offline, saved on phone', local: 'फोनवर जतन · saved on this phone' }[dot];
   $('#top').innerHTML = `
-    ${back ? '<a class="back" href="#/" aria-label="मुख्य पान">‹</a>' : '<span class="logo" aria-hidden="true">📒</span>'}
-    <div class="ttl"><b>${esc(title || 'बोलकी वही')}</b><small>${esc(g.name)}</small></div>
-    <span class="dot ${dot}" title="${dotLabel}" aria-label="${dotLabel}"></span>`;
+    ${back ? '<a class="back" href="#/" aria-label="home">‹</a>' : '<span class="logo" aria-hidden="true">📒</span>'}
+    <div class="ttl"><b>${esc(title || brand())}</b><small>${esc(g.name)}</small></div>
+    <span class="dot ${dot}" title="${dot}"></span>`;
+  document.documentElement.lang = L();
+}
+
+function langPicker() {
+  return `<label class="langpick">🌐 <select data-act="lang" aria-label="Language">${LANG_ORDER.map(c =>
+    `<option value="${c}" ${c === L() ? 'selected' : ''}>${LANGS[c].native}${c !== 'en' ? ' · ' + LANGS[c].english : ''}</option>`).join('')}</select></label>`;
+}
+
+// Switch language. A demo group is swapped for the demo group of that language, so names and voice match.
+function setLang(code) {
+  if (!LANGS[code]) return;
+  if (flow) { flow.stop(); flow = null; }
+  const g = store.group;
+  if (g.demo) {
+    const ng = demoGroup(code);
+    const i = store.state.groups.indexOf(g);
+    store.state.groups[i] = ng;
+    store.state.currentGroupId = ng.id;
+  } else g.lang = code;
+  store.save();
+  route();
 }
 
 // ---------- home ----------
 function renderHome() {
-  header('बोलकी वही', false);
+  header('', false);
   const g = store.group;
   const open = openMeeting(g);
   const last = lastClosedMeeting(g);
-  const noVoice = !voice.canListen;
   view.innerHTML = `
+    <div class="toprow"><span class="tag">${esc(T('appTag'))}</span>${langPicker()}</div>
     <section class="card hero">
       <div class="big-name">${esc(g.name)}</div>
       <div class="muted">${esc(g.village || '')}</div>
       <div class="stats">
-        <div><b>${activeMembers(g).length}</b>${bi('सदस्य', 'members')}</div>
-        <div><b>${rupees(cashInHand(g))}</b>${bi('गटाकडील शिल्लक', 'group balance')}</div>
-        <div><b>${last ? esc(dateMr(last.date)) : '—'}</b>${bi('मागील बैठक', 'last meeting')}</div>
+        <div><b>${activeMembers(g).length}</b>${bi('membersCount')}</div>
+        <div><b>${rupees(cashInHand(g))}</b>${bi('groupBalance')}</div>
+        <div><b>${last ? esc(dateFmt(last.date)) : '—'}</b>${bi('lastMeeting')}</div>
       </div>
     </section>
-    ${noVoice ? `<p class="warn">${bi('या ब्राउझरमध्ये आवाज ओळख नाही. Chrome किंवा Edge वापरा, किंवा टाइप करून वापरा.', 'This browser has no speech recognition. Use Chrome or Edge, or type your answers.')}</p>` : ''}
-    <button class="start" data-act="start">
-      <span class="ico">🎙️</span><span class="lbl">${open ? bi('बैठक पुढे चालू करा', 'Resume the meeting') : bi('बैठक सुरू करा', 'Start the meeting')}</span>
-    </button>
-    <button class="mic-wide" id="homeMic" data-act="homeMic">
-      <span class="ico">🗣️</span><span class="lbl">${bi('बोलून विचारा: "बैठक सुरू करा" किंवा "सुनीताताईंची शिल्लक"', 'Ask by voice: "start meeting" or a member\'s name')}</span>
-    </button>
+    ${!voice.canListen ? `<p class="warn">${bi('noSpeechBrowser')}</p>` : ''}
+    ${!voice.hasVoice() ? `<p class="warn">${bi('noVoiceLang')}</p>` : ''}
+    <button class="start" data-act="start"><span class="ico">🎙️</span><span class="lbl">${bi(open ? 'resume' : 'start')}</span></button>
+    <button class="mic-wide" data-act="homeMic"><span class="ico">🗣️</span><span class="lbl">${bi('askVoice')}</span></button>
     <p id="heard" class="heard" aria-live="polite"></p>
     <nav class="grid">
-      <a class="tile" href="#/members"><span>👩‍👩‍👧</span>${bi('सदस्य', 'Members')}</a>
-      <a class="tile" href="#/history"><span>📖</span>${bi('मागील बैठका', 'Past meetings')}</a>
-      <a class="tile" href="#/settings"><span>⚙️</span>${bi('सेटिंग्ज', 'Settings')}</a>
+      <a class="tile" href="#/members"><span>👩‍👩‍👧</span>${bi('members')}</a>
+      <a class="tile" href="#/history"><span>📖</span>${bi('pastMeetings')}</a>
+      <a class="tile" href="#/settings"><span>⚙️</span>${bi('settings')}</a>
     </nav>
-    ${g.demo ? `<p class="note">${bi('हा डेमो गट आहे. आपला गट सेटिंग्जमध्ये तयार करा.', 'This is a demo group. Create your own group in Settings.')}</p>` : ''}`;
+    ${g.demo ? `<p class="note">${bi('demoNote')}</p>` : ''}`;
 }
 
 async function homeMic() {
-  if (!voice.canListen) { ui.toast('आवाज ओळख नाही · no speech recognition'); return; }
-  const r = await voice.listen({ lang: store.state.settings.sttLang });
+  if (!voice.canListen) { ui.toast(T('noSpeechBrowser')); return; }
+  const members = activeMembers(store.group);
+  const r = await voice.listen({ accept: t => !!command(t) || !!matchMember(t, members).member });
   ui.heard(r.text);
-  if (!r.text) { ui.toast(r.error === 'not-allowed' ? 'माइकला परवानगी द्या · allow the microphone' : 'काही ऐकू आले नाही · heard nothing'); return; }
+  if (!r.text) { ui.toast(T(r.error === 'not-allowed' ? 'allowMic' : 'heardNothing')); return; }
   if (command(r.text) === 'start') { startFlow(); return; }
-  const m = matchMember(r.text, activeMembers(store.group)).member;
-  if (m) { ui.toast(m.name); await voice.speak(memberSpeech(store.group, m)); return; }
-  ui.toast('समजले नाही · not understood');
+  const m = matchMember(r.text, members).member;
+  if (m) { ui.toast(m.name); await voice.speak(speakMember(L(), store.group, m)); return; }
+  ui.toast(T('notUnderstoodUi'));
 }
 
 // ---------- meeting ----------
@@ -109,54 +132,51 @@ function startFlow() {
   flow.start();
 }
 
-const STAGES = { att: ['हजेरी', 'Attendance'], sav: ['बचत', 'Savings'], rep: ['कर्ज परतफेड', 'Loan repayment'], loan: ['नवीन कर्ज', 'New loans'],
-  cash: ['रोख तपासणी', 'Cash check'], sum: ['हिशोब', 'Summary'] };
+const ORDER = ['att', 'sav', 'rep', 'loan', 'cash', 'sum'];
 
 function renderMeeting(v) {
-  header('बैठक · Meeting');
-  if (!v) { view.innerHTML = `<p class="muted">${bi('बैठक सुरू होत आहे…', 'Starting…')}</p>`; return; }
-  const st = STAGES[v.stage] || ['', ''];
+  header(T('meeting'));
+  if (!v) { view.innerHTML = `<p class="muted">${bi('starting')}</p>`; return; }
   const m = v.member;
-  const order = ['att', 'sav', 'rep', 'loan', 'cash', 'sum'];
-  const stepper = order.map(k => `<li class="${k === v.stage ? 'on' : order.indexOf(k) < order.indexOf(v.stage) ? 'done' : ''}">${STAGES[k][0]}</li>`).join('');
+  const stepper = ORDER.map(k => `<li class="${k === v.stage ? 'on' : ORDER.indexOf(k) < ORDER.indexOf(v.stage) ? 'done' : ''}">${esc(T('stage_' + k))}</li>`).join('');
   let controls = '';
-  if (v.kind === 'presence') controls = `<div class="yn"><button class="yes" data-act="present">✓ ${bi('हजर', 'Present')}</button><button class="no" data-act="absent">✗ ${bi('गैरहजर', 'Absent')}</button></div>`;
-  else if (v.kind === 'yesno') controls = `<div class="yn"><button class="yes" data-act="yes">✓ ${bi(v.approve ? 'मंजूर' : 'हो', v.approve ? 'Approve' : 'Yes')}</button><button class="no" data-act="no">✗ ${bi('नाही', 'No')}</button></div>`;
+  if (v.kind === 'presence') controls = `<div class="yn"><button class="yes" data-act="present">✓ ${bi('present')}</button><button class="no" data-act="absent">✗ ${bi('absent')}</button></div>`;
+  else if (v.kind === 'yesno') controls = `<div class="yn"><button class="yes" data-act="yes">✓ ${bi(v.approve ? 'approve' : 'yes')}</button><button class="no" data-act="no">✗ ${bi('no')}</button></div>`;
   else if (v.kind === 'amount') controls = keypad(v.keypad || v.manual);
   else if (v.kind === 'name' || v.kind === 'balance') controls = `<div class="chips">${(v.members || []).map(x => `<button data-act="name" data-id="${x.id}">${esc(x.name)}</button>`).join('')}</div>
-      ${v.kind === 'name' ? `<button class="wide" data-act="nextStep">${bi('कुणालाही कर्ज नको · पुढे', 'No loans · next')}</button>` : `<button class="wide end" data-act="end">${bi('बैठक संपवा', 'End the meeting')}</button>`}`;
-  else if (v.kind === 'paused') controls = `<button class="wide" data-act="resume">▶ ${bi('पुढे चला', 'Continue')}</button>`;
-  else if (v.kind === 'summary') controls = '';
+      ${v.kind === 'name' ? `<button class="wide" data-act="nextStep">${bi('noLoans')}</button>` : `<button class="wide end" data-act="end">${bi('endMeeting')}</button>`}`;
+  else if (v.kind === 'paused') controls = `<button class="wide" data-act="resume">▶ ${bi('cont')}</button>`;
   const summaryBox = (v.kind === 'summary' || v.kind === 'balance') && flow ? summaryCard(flow.meeting) : '';
   view.innerHTML = `
     <ol class="stepper">${stepper}</ol>
     <section class="card ask ${v.kind}">
-      <div class="stage">${bi(st[0], st[1])}${v.progress ? `<span class="prog">${esc(v.progress)}</span>` : ''}</div>
+      <div class="stage"><span>${esc(T('stage_' + v.stage))}</span>${v.progress ? `<span class="prog">${esc(v.progress)}</span>` : ''}</div>
       ${m ? `<div class="who"><span class="av">${initial(m.name)}</span><span class="nm">${esc(m.name)}</span></div>` : ''}
       <div class="q">${esc(v.question || '')}</div>
       ${v.amount != null ? `<div class="amt">${rupees(v.amount)}</div>` : ''}
+      ${typeof v.extra === 'string' ? `<div class="muted center">${esc(v.extra)}</div>` : ''}
       ${summaryBox}
       ${controls}
     </section>
     <div class="micbar">
-      <button id="mic" class="mic ${v.listening ? 'on' : ''}" data-act="listen" aria-label="बोला">${v.listening ? '👂' : '🎙️'}</button>
+      <button id="mic" class="mic ${v.listening ? 'on' : ''}" data-act="listen" aria-label="mic">${v.listening ? '👂' : '🎙️'}</button>
       <p id="heard" class="heard" aria-live="polite"></p>
-      <p class="hint">${v.listening ? bi('ऐकत आहे… बोला', 'Listening… speak now') : bi('बोलण्यासाठी माइक दाबा', 'Tap the mic to speak')}</p>
+      <p class="hint">${bi(v.listening ? 'listening' : 'tapMic')}</p>
     </div>
     <form class="type" data-act="typed">
-      <input id="typed" autocomplete="off" placeholder="किंवा इथे टाइप करा · or type what was said" aria-label="उत्तर टाइप करा">
+      <input id="typed" autocomplete="off" placeholder="${esc(T('typeHere'))}" aria-label="${esc(T('typeHere'))}">
       <button>↵</button>
     </form>
     <div class="cmds">
-      <button data-act="cmd" data-say="मागे">‹ ${bi('मागे', 'Back')}</button>
-      <button data-act="cmd" data-say="पुन्हा सांगा">↻ ${bi('पुन्हा', 'Repeat')}</button>
-      <button data-act="cmd" data-say="थांबा">⏸ ${bi('थांबा', 'Pause')}</button>
-      <button data-act="cmd" data-say="पुढे">${bi('पुढे', 'Next')} ›</button>
+      <button data-act="cmd" data-cmd="back">‹ ${bi('back')}</button>
+      <button data-act="cmd" data-cmd="repeat">↻ ${bi('repeat')}</button>
+      <button data-act="cmd" data-cmd="pause">⏸ ${bi('pause')}</button>
+      <button data-act="cmd" data-cmd="next">${bi('next')} ›</button>
     </div>`;
 }
 
 function keypad(open) {
-  return `<details class="pad" ${open ? 'open' : ''}><summary>⌨️ ${bi('आकडे टाइप करा', 'Type the amount')}</summary>
+  return `<details class="pad" ${open ? 'open' : ''}><summary>⌨️ ${bi('typeAmount')}</summary>
     <div class="padshow" id="padshow">₹</div>
     <div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '⌫', 0, '✓'].map(k => `<button type="button" data-act="key" data-k="${k}" class="${k === '✓' ? 'ok' : ''}">${k}</button>`).join('')}</div>
   </details>`;
@@ -171,15 +191,14 @@ function padKey(k) {
 }
 
 function summaryCard(mt) {
-  const g = store.group;
-  const t = meetingTotals(g, mt);
+  const t = meetingTotals(store.group, mt);
   return `<div class="totals">
-      <div><b>${t.present}/${t.members}</b>${bi('हजर', 'present')}</div>
-      <div><b>${rupees(t.savings)}</b>${bi('बचत', 'savings')}</div>
-      <div><b>${rupees(t.repayment)}</b>${bi('कर्जफेड', 'repaid')}</div>
-      <div><b>${rupees(t.interest)}</b>${bi('व्याज', 'interest')}</div>
-      <div><b>${rupees(t.loan)}</b>${bi('नवीन कर्ज', 'new loans')}</div>
-      <div><b>${rupees(t.cashInHand)}</b>${bi('गटाकडील शिल्लक', 'group balance')}</div>
+      <div><b>${t.present}/${t.members}</b>${bi('presentShort')}</div>
+      <div><b>${rupees(t.savings)}</b>${bi('savings')}</div>
+      <div><b>${rupees(t.repayment)}</b>${bi('repaid')}</div>
+      <div><b>${rupees(t.interest)}</b>${bi('interest')}</div>
+      <div><b>${rupees(t.loan)}</b>${bi('newLoans')}</div>
+      <div><b>${rupees(t.cashInHand)}</b>${bi('groupBalance')}</div>
     </div>`;
 }
 
@@ -188,57 +207,55 @@ function renderSummary(id) {
   const g = store.group;
   const mt = g.meetings.find(x => x.id === id);
   if (!mt) { location.hash = '#/'; return; }
-  header('हिशोब · Summary');
+  header(T('summary'));
   const t = meetingTotals(g, mt);
-  const checks = panchasutra(g, mt);
   const rows = g.members.filter(x => x.id in (mt.attendance || {})).map(x => {
     const e = type => mt.entries.filter(y => y.memberId === x.id && y.type === type).reduce((s, y) => s + y.amount, 0);
     const b = memberBalance(g, x.id, { upTo: mt.id });
     return `<tr><td>${esc(x.name)}</td><td>${mt.attendance[x.id] ? '✓' : '✗'}</td><td>${e('savings') || ''}</td><td>${e('repayment') || ''}</td><td>${e('interest') || ''}</td><td>${e('loan') || ''}</td><td>${b.savings}</td><td>${b.outstanding || ''}</td></tr>`;
   }).join('');
-  const wa = 'https://wa.me/?text=' + encodeURIComponent(summaryText(g, mt));
+  const wa = 'https://wa.me/?text=' + encodeURIComponent(whatsappText(L(), g, mt));
+  const cols = ['c_name', 'c_present', 'c_savings', 'c_repaid', 'c_interest', 'c_loan', 'c_totalSavings', 'c_owed'].map(k => `<th>${esc(T(k))}</th>`).join('');
   view.innerHTML = `
     <section class="card">
-      <h2>${bi('बैठक: ' + esc(dateMr(mt.date)), mt.status === 'open' ? 'meeting in progress' : 'meeting closed')}</h2>
+      <h2>${bi('meetingOn', dateFmt(mt.date))}</h2>
+      <p class="muted">${esc(T(mt.status === 'open' ? 'meetingOpen' : 'meetingClosed'))}</p>
       ${summaryCard(mt)}
-      ${mt.cashCounted != null ? `<p class="${mt.cashCounted === t.net ? 'okline' : 'warn'}">${mt.cashCounted === t.net ? '✅ ' + bi(`आजची रोख ${rupees(t.net)} जुळली`, "today's cash matches the book") : '⚠️ ' + bi(`हिशोब ${rupees(t.net)}, मोजली ${rupees(mt.cashCounted)}`, 'cash does not match')}</p>` : ''}
+      ${mt.cashCounted != null ? `<p class="${mt.cashCounted === t.net ? 'okline' : 'warn'}">${mt.cashCounted === t.net ? '✅ ' + bi('cashOk', rupees(t.net)) : '⚠️ ' + bi('cashBad', rupees(t.net), rupees(mt.cashCounted))}</p>` : ''}
       <div class="row">
-        <button data-act="speakSummary" data-id="${mt.id}">🔊 ${bi('ऐका', 'Listen')}</button>
-        <a class="btn wa" href="${wa}" target="_blank" rel="noopener">🟢 ${bi('WhatsApp वर पाठवा', 'Share on WhatsApp')}</a>
-        <button data-act="print">🖨️ ${bi('छापा', 'Print')}</button>
+        <button data-act="speakSummary" data-id="${mt.id}">🔊 ${bi('listen')}</button>
+        <a class="btn wa" href="${wa}" target="_blank" rel="noopener">🟢 ${bi('whatsapp')}</a>
+        <button data-act="print">🖨️ ${bi('print')}</button>
       </div>
     </section>
     <section class="card">
-      <h3>${bi('पंचसूत्र तपासणी', 'The five SHG rules (Panchasutra)')}</h3>
-      <ul class="checks">${checks.map(c => `<li class="${c.ok ? 'ok' : 'no'}"><span>${c.ok ? '✓' : '✗'}</span><b>${c.label}</b><small>${esc(c.note)}</small></li>`).join('')}</ul>
+      <h3>${bi('fiveRules')}</h3>
+      <ul class="checks">${ruleRows(L(), g, mt).map(c => `<li class="${c.ok ? 'ok' : 'no'}"><span>${c.ok ? '✓' : '✗'}</span><b>${esc(c.label)}</b><small>${esc(c.note)}</small></li>`).join('')}</ul>
     </section>
     <section class="card register">
-      <h3>${bi('बैठक नोंदवही', 'Meeting register')}</h3>
-      <div class="tw"><table>
-        <thead><tr><th>नाव</th><th>हजर</th><th>बचत</th><th>कर्जफेड</th><th>व्याज</th><th>नवीन कर्ज</th><th>एकूण बचत</th><th>कर्ज बाकी</th></tr></thead>
-        <tbody>${rows}</tbody>
-      </table></div>
-      <p class="muted print-only">${esc(g.name)} · ${esc(g.village || '')} · ${esc(mt.date)} · बोलकी वही</p>
+      <h3>${bi('register')}</h3>
+      <div class="tw"><table><thead><tr>${cols}</tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="muted print-only">${esc(g.name)} · ${esc(g.village || '')} · ${esc(mt.date)} · Bolki Vahi</p>
     </section>
-    <a class="btn wide" href="#/">${bi('मुख्य पान', 'Home')}</a>`;
+    <a class="btn wide" href="#/">${bi('home')}</a>`;
 }
 
 // ---------- members ----------
 function renderMembers() {
-  header('सदस्य · Members');
+  header(T('members'));
   const g = store.group;
   const list = activeMembers(g).map(m => {
     const b = memberBalance(g, m.id);
     return `<li><a href="#/member/${m.id}"><span class="av">${initial(m.name)}</span><span class="nm">${esc(m.name)}</span>
-      <span class="bal">${bi('बचत ' + rupees(b.savings), '')}${b.outstanding ? `<em>${bi('कर्ज ' + rupees(b.outstanding), '')}</em>` : ''}</span></a></li>`;
+      <span class="bal">${esc(T('savings'))} ${rupees(b.savings)}${b.outstanding ? `<em>${esc(T('loanLeft'))} ${rupees(b.outstanding)}</em>` : ''}</span></a></li>`;
   }).join('');
   view.innerHTML = `
     <form class="card add" data-act="addMember">
-      <label for="newName">${bi('नवीन सदस्य', 'Add a member')}</label>
-      <div class="row"><input id="newName" placeholder="नाव · name" autocomplete="off" required>
-      <button type="button" data-act="speakName" aria-label="नाव बोला">🎙️</button><button>${bi('जोडा', 'Add')}</button></div>
+      <label for="newName">${bi('addMember')}</label>
+      <div class="row"><input id="newName" placeholder="${esc(T('name'))}" autocomplete="off" required>
+      <button type="button" data-act="speakName" aria-label="mic">🎙️</button><button>${bi('add')}</button></div>
     </form>
-    <ul class="members">${list || `<li class="muted">${bi('अजून सदस्य नाहीत', 'No members yet')}</li>`}</ul>`;
+    <ul class="members">${list || `<li class="muted">${bi('noMembers')}</li>`}</ul>`;
 }
 
 function renderMember(id) {
@@ -247,73 +264,77 @@ function renderMember(id) {
   if (!m) { location.hash = '#/members'; return; }
   header(m.name);
   const b = memberBalance(g, m.id);
-  const names = { savings: 'बचत', repayment: 'कर्जफेड', interest: 'व्याज', loan: 'कर्ज घेतले' };
-  const rows = g.meetings.flatMap(mt => mt.entries.filter(e => e.memberId === m.id).map(e => `<tr><td>${esc(mt.date)}</td><td>${names[e.type]}</td><td>${rupees(e.amount)}</td></tr>`)).reverse().join('');
+  const rows = g.meetings.flatMap(mt => mt.entries.filter(e => e.memberId === m.id).map(e => `<tr><td>${esc(mt.date)}</td><td>${esc(T('e_' + e.type))}</td><td>${rupees(e.amount)}</td></tr>`)).reverse().join('');
   view.innerHTML = `
     <section class="card">
       <div class="who"><span class="av">${initial(m.name)}</span><span class="nm">${esc(m.name)}</span></div>
       <div class="totals">
-        <div><b>${rupees(b.savings)}</b>${bi('एकूण बचत', 'total savings')}</div>
-        <div><b>${rupees(b.outstanding)}</b>${bi('कर्ज बाकी', 'loan left')}</div>
-        <div><b>${rupees(b.interest)}</b>${bi('भरलेले व्याज', 'interest paid')}</div>
+        <div><b>${rupees(b.savings)}</b>${bi('totalSavings')}</div>
+        <div><b>${rupees(b.outstanding)}</b>${bi('loanLeft')}</div>
+        <div><b>${rupees(b.interest)}</b>${bi('interestPaid')}</div>
       </div>
       <div class="row">
-        <button data-act="speakMember" data-id="${m.id}">🔊 ${bi('ऐका', 'Listen')}</button>
-        <button data-act="renameMember" data-id="${m.id}">✎ ${bi('नाव बदला', 'Rename')}</button>
-        <button class="danger" data-act="removeMember" data-id="${m.id}">${bi('काढा', 'Remove')}</button>
+        <button data-act="speakMember" data-id="${m.id}">🔊 ${bi('listen')}</button>
+        <button data-act="renameMember" data-id="${m.id}">✎ ${bi('rename')}</button>
+        <button class="danger" data-act="removeMember" data-id="${m.id}">${bi('remove')}</button>
       </div>
     </section>
-    <section class="card"><h3>${bi('नोंदी', 'Entries')}</h3>
-      <div class="tw"><table><thead><tr><th>तारीख</th><th>प्रकार</th><th>रक्कम</th></tr></thead><tbody>${rows || '<tr><td colspan="3">—</td></tr>'}</tbody></table></div>
+    <section class="card"><h3>${bi('entries')}</h3>
+      <div class="tw"><table><thead><tr><th>${esc(T('date'))}</th><th>${esc(T('type'))}</th><th>${esc(T('amount'))}</th></tr></thead><tbody>${rows || '<tr><td colspan="3">—</td></tr>'}</tbody></table></div>
     </section>`;
 }
 
 // ---------- history ----------
 function renderHistory() {
-  header('मागील बैठका · Past meetings');
+  header(T('pastMeetings'));
   const g = store.group;
   const items = [...g.meetings].reverse().map(mt => {
     const t = meetingTotals(g, mt);
-    return `<li><a href="#/summary/${mt.id}"><b>${esc(dateMr(mt.date))}</b>${mt.status === 'open' ? ' <em>(चालू)</em>' : ''}
-      <span>${bi(`हजर ${t.present}/${t.members} · बचत ${rupees(t.savings)} · कर्ज ${rupees(t.loan)}`, '')}</span></a></li>`;
+    return `<li><a href="#/summary/${mt.id}"><b>${esc(dateFmt(mt.date))}</b>${mt.status === 'open' ? ` <em>${esc(T('inProgress'))}</em>` : ''}
+      <span>${esc(T('hist', t.present, t.members, rupees(t.savings), rupees(t.loan)))}</span></a></li>`;
   }).join('');
-  view.innerHTML = `<ul class="history">${items || `<li class="muted">${bi('अजून बैठक नाही', 'No meetings yet')}</li>`}</ul>`;
+  view.innerHTML = `<ul class="history">${items || `<li class="muted">${bi('noMeetings')}</li>`}</ul>`;
 }
 
 // ---------- settings ----------
 function renderSettings() {
-  header('सेटिंग्ज · Settings');
+  header(T('settings'));
   const g = store.group;
   const s = store.state.settings;
   const groups = store.state.groups.map(x => `<option value="${x.id}" ${x.id === g.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
   view.innerHTML = `
+    <section class="card form">
+      <h3>${bi('language')}</h3>
+      ${langPicker()}
+    </section>
     <form class="card form" data-act="saveGroup">
-      <h3>${bi('गट', 'Group')}</h3>
-      <label>${bi('गटाचे नाव', 'Group name')}<input name="name" value="${esc(g.name)}" required></label>
-      <label>${bi('गाव', 'Village')}<input name="village" value="${esc(g.village || '')}"></label>
-      <label>${bi('नेहमीची मासिक बचत (₹)', 'Usual monthly saving (₹)')}<input name="monthlySaving" type="number" min="0" value="${g.monthlySaving}"></label>
-      <label>${bi('व्याज दर (% दर महिना)', 'Interest (% per month)')}<input name="interestRatePct" type="number" min="0" step="0.5" value="${g.interestRatePct}"></label>
-      <label>${bi('सुरुवातीची शिल्लक (₹)', 'Opening balance (₹)')}<input name="openingCash" type="number" value="${g.openingCash}"></label>
-      <button>${bi('जतन करा', 'Save')}</button>
+      <h3>${bi('group')}</h3>
+      <label>${bi('groupName')}<input name="name" value="${esc(g.name)}" required></label>
+      <label>${bi('village')}<input name="village" value="${esc(g.village || '')}"></label>
+      <label>${bi('monthlySaving')}<input name="monthlySaving" type="number" min="0" value="${g.monthlySaving}"></label>
+      <label>${bi('interestRate')}<input name="interestRatePct" type="number" min="0" step="0.5" value="${g.interestRatePct}"></label>
+      <label>${bi('openingCash')}<input name="openingCash" type="number" value="${g.openingCash}"></label>
+      <button>${bi('save')}</button>
     </form>
     <section class="card form">
-      <h3>${bi('आवाज', 'Voice')}</h3>
-      <label class="tog"><input type="checkbox" data-set="handsFree" ${s.handsFree ? 'checked' : ''}>${bi('प्रश्नानंतर आपोआप ऐका', 'Listen automatically after each question')}</label>
-      <label class="tog"><input type="checkbox" data-set="english" ${s.english !== false ? 'checked' : ''}>${bi('इंग्रजी मदत दाखवा', 'Show English hints')}</label>
-      <label>${bi('बोलण्याचा वेग', 'Speaking speed')}<input type="range" min="0.6" max="1.3" step="0.05" data-set="rate" value="${s.rate}"></label>
-      <label>${bi('ओळखीची भाषा', 'Recognition language')}<select data-set="sttLang">
-        <option value="mr-IN" ${s.sttLang === 'mr-IN' ? 'selected' : ''}>मराठी (mr-IN)</option>
-        <option value="hi-IN" ${s.sttLang === 'hi-IN' ? 'selected' : ''}>हिंदी (hi-IN)</option></select></label>
-      <p class="muted">${bi('आवाज:', 'Voice:')} ${esc(voice.voiceName())} · ${bi('ओळख:', 'Recognition:')} ${voice.canListen ? (voice.cloud.stt ? 'Sarvam' : 'browser') : '—'}</p>
-      <p class="muted">Sarvam: ${store.cloudKey ? 'key set ✓' : 'key not set (browser speech is used)'}</p>
-      <div class="row"><button data-act="testVoice">🔊 ${bi('आवाज तपासा', 'Test voice')}</button><button data-act="testMic">🎙️ ${bi('माइक तपासा', 'Test mic')}</button></div>
+      <h3>${bi('voice')}</h3>
+      <label class="tog"><input type="checkbox" data-set="handsFree" ${s.handsFree ? 'checked' : ''}>${bi('handsFree')}</label>
+      <label class="tog"><input type="checkbox" data-set="beep" ${s.beep ? 'checked' : ''}>${bi('beep')}</label>
+      <label class="tog"><input type="checkbox" data-set="english" ${s.english !== false ? 'checked' : ''}>${bi('showEnglish')}</label>
+      <label>${bi('speed')}<input type="range" min="0.7" max="1.5" step="0.05" data-set="rate" value="${s.rate}"></label>
+      <label>${bi('sarvamKey')}<input type="password" data-set="sarvamKey" value="${esc(s.sarvamKey || '')}" autocomplete="off" placeholder="sk_…"></label>
+      <p class="muted small">${esc(T('sarvamHelp'))}</p>
+      <label class="tog"><input type="checkbox" data-set="cloudStt" ${s.cloudStt !== false ? 'checked' : ''}>${bi('cloudStt')}</label>
+      <p class="muted small">${esc(T('voiceLabel'))} ${esc(voice.voiceName())} · ${esc(T('recLabel'))} ${voice.cloudStt ? 'Sarvam Saaras' : (voice.canListen ? 'browser' : '—')}
+        · Sarvam: ${esc(T(voice.key || voice.serverKey ? 'keySet' : 'keyNotSet'))}</p>
+      <div class="row"><button data-act="testVoice">🔊 ${bi('testVoice')}</button><button data-act="testMic">🎙️ ${bi('testMic')}</button></div>
       <p id="heard" class="heard"></p>
     </section>
     <section class="card form">
-      <h3>${bi('गट बदला किंवा नवीन', 'Switch or create a group')}</h3>
-      <label>${bi('चालू गट', 'Current group')}<select data-act="switchGroup">${groups}</select></label>
-      <div class="row"><button data-act="newGroup">＋ ${bi('नवीन गट', 'New group')}</button><button data-act="export">⬇ ${bi('बॅकअप', 'Backup')}</button>
-      <button class="danger" data-act="resetDemo">${bi('डेमो पुन्हा', 'Reset demo')}</button></div>
+      <h3>${bi('switchGroup')}</h3>
+      <label>${bi('currentGroup')}<select data-act="switchGroup">${groups}</select></label>
+      <div class="row"><button data-act="newGroup">＋ ${bi('newGroup')}</button><button data-act="export">⬇ ${bi('backup')}</button>
+      <button class="danger" data-act="resetDemo">${bi('resetDemo')}</button></div>
     </section>`;
 }
 
@@ -326,36 +347,39 @@ document.addEventListener('click', async ev => {
   if (act === 'start') startFlow();
   else if (act === 'homeMic') homeMic();
   else if (act === 'listen') { if (flow) flow.listenNow(); }
-  else if (['present', 'absent', 'yes', 'no', 'end', 'resume'].includes(act)) { if (flow) flow.answer({ present: 'हजर', absent: 'गैरहजर', yes: 'हो', no: 'नाही', end: 'बैठक संपली', resume: 'पुढे' }[act], act); }
+  else if (['present', 'absent', 'yes', 'no', 'end', 'resume'].includes(act)) {
+    const s = sample(L());
+    if (flow) flow.answer({ present: s.present, absent: T('absent'), yes: s.yes, no: T('no'), end: s.end, resume: s.next }[act], act);
+  }
   else if (act === 'name') { const m = g.members.find(x => x.id === el.dataset.id); if (flow && m) flow.answer(m.name, 'name', { memberId: m.id }); }
-  else if (act === 'nextStep') { if (flow) flow.answer('पुढे', 'typed'); }
-  else if (act === 'cmd') { if (flow) flow.answer(el.dataset.say, 'typed'); }
+  else if (act === 'nextStep') { if (flow) flow.answer(sample(L()).next, 'typed'); }
+  else if (act === 'cmd') { if (flow) flow.answer({ back: 'back', repeat: 'repeat', pause: 'pause', next: 'next' }[el.dataset.cmd], 'typed'); }
   else if (act === 'key') padKey(el.dataset.k);
-  else if (act === 'speakSummary') { const mt = g.meetings.find(x => x.id === el.dataset.id); if (mt) voice.speak(summarySpeech(g, mt)); }
-  else if (act === 'speakMember') { const m = g.members.find(x => x.id === el.dataset.id); if (m) voice.speak(memberSpeech(g, m)); }
+  else if (act === 'speakSummary') { const mt = g.meetings.find(x => x.id === el.dataset.id); if (mt) voice.speak(speakSummary(L(), g, mt)); }
+  else if (act === 'speakMember') { const m = g.members.find(x => x.id === el.dataset.id); if (m) voice.speak(speakMember(L(), g, m)); }
   else if (act === 'print') window.print();
   else if (act === 'speakName') {
-    const r = await voice.listen({ lang: store.state.settings.sttLang });
-    if (r.text) $('#newName').value = r.text.replace(/[.।]$/, ''); else ui.toast('काही ऐकू आले नाही · heard nothing');
+    const r = await voice.listen({});
+    if (r.text) $('#newName').value = r.text.replace(/[.।]$/, ''); else ui.toast(T('heardNothing'));
   } else if (act === 'renameMember') {
     const m = g.members.find(x => x.id === el.dataset.id);
-    const n = prompt('नवीन नाव · new name', m.name);
+    const n = prompt(T('newNamePrompt'), m.name);
     if (n && n.trim()) { m.name = n.trim(); store.save(); renderMember(m.id); }
   } else if (act === 'removeMember') {
     const m = g.members.find(x => x.id === el.dataset.id);
-    if (confirm(`${m.name} यांना गटातून काढायचे? (नोंदी राहतील) · Remove her? Entries are kept.`)) { m.active = false; store.save(); location.hash = '#/members'; }
-  } else if (act === 'testVoice') voice.speak(`नमस्कार. ${polite('सुनीता')}, आजची बचत किती? बचत दोनशे रुपये. बरोबर?`);
-  else if (act === 'testMic') { const r = await voice.listen({ lang: store.state.settings.sttLang }); ui.heard(r.text || ('(' + (r.error || 'nothing') + ')')); }
+    if (confirm(T('removeConfirm', m.name))) { m.active = false; store.save(); location.hash = '#/members'; }
+  } else if (act === 'testVoice') voice.speak(T('testPhrase', polite(L(), (activeMembers(g)[0] || { name: 'Sunita' }).name)));
+  else if (act === 'testMic') { const r = await voice.listen({}); ui.heard(r.text || ('(' + (r.error || '—') + ')')); }
   else if (act === 'newGroup') {
-    const n = prompt('नवीन गटाचे नाव · new group name');
-    if (n && n.trim()) { const ng = newGroup({ name: n.trim() }); store.state.groups.push(ng); store.state.currentGroupId = ng.id; store.save(); location.hash = '#/members'; }
+    const n = prompt(T('newGroupPrompt'));
+    if (n && n.trim()) { const ng = newGroup({ name: n.trim(), lang: L() }); store.state.groups.push(ng); store.state.currentGroupId = ng.id; store.save(); location.hash = '#/members'; }
   } else if (act === 'export') {
-    const blob = new Blob([JSON.stringify(store.state, null, 1)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(shareable(store.state), null, 1)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `bolki-vahi-${new Date().toISOString().slice(0, 10)}.json`; a.click();
   } else if (act === 'resetDemo') {
-    if (confirm('डेमो गट पुन्हा सुरुवातीपासून? · Reset the demo group?')) {
+    if (confirm(T('resetConfirm'))) {
       const keep = store.state.groups.filter(x => !x.demo);
-      store.reset();
+      store.reset(L());
       store.state.groups.push(...keep);
       store.save();
       location.hash = '#/';
@@ -370,14 +394,15 @@ document.addEventListener('submit', ev => {
   const g = store.group;
   if (act === 'typed') { const i = $('#typed'); if (flow && i.value.trim()) { flow.answer(i.value.trim(), 'typed'); i.value = ''; } }
   else if (act === 'addMember') {
-    const i = $('#newName'); const n = i.value.trim();
+    const n = $('#newName').value.trim();
     if (n) { g.members.push({ id: uid(), name: n, joined: new Date().toISOString().slice(0, 10), active: true }); store.save(); renderMembers(); $('#newName').focus(); }
   } else if (act === 'saveGroup') {
     const d = new FormData(f);
     g.name = String(d.get('name')).trim() || g.name;
     g.village = String(d.get('village')).trim();
     for (const k of ['monthlySaving', 'interestRatePct', 'openingCash']) g[k] = Number(d.get(k)) || 0;
-    store.save(); ui.toast('जतन केले · saved'); renderSettings();
+    g.demo = false; // edited: it is now the user's own group
+    store.save(); ui.toast(T('saved')); renderSettings();
   }
 });
 
@@ -385,22 +410,19 @@ document.addEventListener('change', ev => {
   const el = ev.target;
   if (el.dataset.set) {
     const s = store.state.settings;
-    s[el.dataset.set] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? Number(el.value) : el.value;
+    s[el.dataset.set] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? Number(el.value) : el.value.trim();
+    if (el.dataset.set === 'sarvamKey') { voice.ttsBroken = false; voice.sttBroken = false; }
     store.save();
-    if (el.dataset.set === 'english') renderSettings();
+    if (['english', 'sarvamKey', 'cloudStt'].includes(el.dataset.set)) renderSettings();
   } else if (el.dataset.act === 'switchGroup') {
     store.state.currentGroupId = el.value; store.save(); renderSettings();
-  }
+  } else if (el.dataset.act === 'lang') setLang(el.value);
 });
 
 // ---------- routing ----------
 function route() {
-  const h = location.hash || '#/';
-  const [, page, id] = h.split('/');
-  if (page !== 'meeting' && flow && flow.running && !flow.paused) {
-    // leaving the meeting screen pauses nothing in the book; the meeting can be resumed from home
-    flow.stop(); flow = null;
-  }
+  const [, page, id] = (location.hash || '#/').split('/');
+  if (page !== 'meeting' && flow && flow.running) { flow.stop(); flow = null; } // the meeting can be resumed from home
   window.scrollTo(0, 0);
   if (page === 'meeting') { if (!flow) { startFlow(); return; } renderMeeting(lastView); }
   else if (page === 'summary') renderSummary(id);
@@ -413,13 +435,14 @@ function route() {
 
 (async function boot() {
   await store.init();
+  if (params.get('lang') && LANGS[params.get('lang')] && store.group.demo && store.group.lang !== params.get('lang')) setLang(params.get('lang'));
   try {
     const r = await fetch('api/config', { cache: 'no-store' });
-    if (r.ok) { const c = await r.json(); store.cloudKey = !!c.sarvam; voice.cloud = { tts: !!c.sarvam, stt: !!c.sarvam && store.state.settings.cloudStt !== false }; }
-  } catch (e) { /* static hosting: browser speech only */ }
+    if (r.ok && (r.headers.get('content-type') || '').includes('json')) voice.serverKey = !!(await r.json()).sarvam;
+  } catch (e) { /* static hosting: browser speech, or a key saved on this phone */ }
   store.onChange(() => { const d = document.querySelector('#top .dot'); if (d) d.className = 'dot ' + (store.status === 'synced' ? 'ok' : store.status === 'offline' ? 'off' : 'local'); });
   window.addEventListener('hashchange', route);
   route();
   // For automated tests and for people without a microphone.
-  window.bolki = { store, voice, hear: text => flow && flow.answer(text, 'voice'), flow: () => flow, version: '0.1.0' };
+  window.bolki = { store, voice, hear: text => flow && flow.answer(text, 'voice'), flow: () => flow, setLang, sample: () => sample(L()), lang: L, version: '0.2.0' };
 })();

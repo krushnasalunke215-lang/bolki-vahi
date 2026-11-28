@@ -105,6 +105,22 @@ th { background: var(--soft); }
 .add .row { flex-wrap: nowrap; }
 .add .row input { margin: 0; }
 .lbl { display: block; }
+/* Long words in Tamil, Malayalam, Telugu and Kannada must wrap instead of pushing the screen wider. */
+html, body { overflow-x: hidden; }
+.stats, .totals, .grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+.yn { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+.cmds { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+.stats div, .totals div, .tile, .yn button, .cmds button, .start, .big-name, .nm, .q, .chips button { overflow-wrap: anywhere; min-width: 0; }
+.yn button { font-size: clamp(19px, 6vw, 28px); }
+.cmds button { font-size: 15px; padding: 10px 2px; }
+.start { font-size: clamp(22px, 7vw, 30px); }
+.stats b, .totals b { font-size: clamp(17px, 5vw, 24px); }
+.toprow { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 12px; flex-wrap: wrap; }
+.tag { font-size: 16px; color: var(--brand2); font-weight: 700; }
+.langpick { display: inline-flex; align-items: center; gap: 6px; font-size: 18px; }
+.langpick select { border: 1px solid var(--line); border-radius: 12px; padding: 6px 10px; background: var(--panel); font-size: 18px; max-width: 60vw; }
+.center { text-align: center; }
+.small { font-size: 16px; }
 .toast { position: fixed; left: 50%; top: 76px; transform: translateX(-50%); z-index: 9; max-width: 92vw; background: #1c1917; color: #fff; padding: 10px 16px; border-radius: 14px; font-size: 18px; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
 .print-only { display: none; }
 @media (max-width: 420px) { body { font-size: 20px; } .nm { font-size: 28px; } .amt { font-size: 46px; } .stats b, .totals b { font-size: 20px; } }

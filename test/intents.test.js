@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isYes, isNo, attendance, command, amountAnswer, matchMember, polite } from '../public/js/intents.js';
+import { isYes, isNo, attendance, command, amountAnswer, matchMember } from '../public/js/intents.js';
+import { polite } from '../public/js/i18n.js';
 
 const members = ['सुनीता पाटील', 'मीना जाधव', 'शांता कदम', 'लता शिंदे', 'रेखा पवार', 'सविता माने', 'कमल गायकवाड', 'सुमन मोरे',
   'अनिता साळुंखे', 'मंगल चव्हाण', 'पुष्पा देशमुख', 'उषा भोसले'].map((name, i) => ({ id: 'm' + i, name }));
@@ -59,5 +60,12 @@ test('close names are flagged so the app asks', () => {
 });
 
 test('polite address', () => {
-  assert.equal(polite('सुनीता पाटील'), 'सुनीताताई');
+  assert.equal(polite('mr', 'सुनीता पाटील'), 'सुनीताताई');
+  assert.equal(polite('hi', 'सुनीता शर्मा'), 'सुनीता जी');
+  assert.equal(polite('gu', 'સુનીતા પટેલ'), 'સુનીતાબેન');
+});
+
+test('"हजार" heard for "हजर" still marks her present, but "नाही" never does', () => {
+  assert.equal(attendance('हजार'), 'present');
+  assert.equal(attendance('नाही'), 'absent');
 });

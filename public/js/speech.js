@@ -1,25 +1,29 @@
-// Bolki Vahi: speaking and listening.
+// Bolki Vahi: speaking and listening in 11 Indian languages.
 // Default (no keys): the browser's own speech recognition and voices.
-// Optional: if the server has SARVAM_API_KEY, Sarvam speech-to-text and text-to-speech give better Marathi.
+// Better: a Sarvam API key, either saved on this phone (Settings) or set on the server (SARVAM_API_KEY).
+import { LANGS } from './i18n.js';
 
 const Rec = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
+const ANDROID = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+const SARVAM = 'https://api.sarvam.ai';
 
 export class Voice {
-  constructor({ onInterim = () => {}, onState = () => {}, getSettings = () => ({}) } = {}) {
-    this.onInterim = onInterim;
-    this.onState = onState;
-    this.getSettings = getSettings;
+  constructor({ onInterim = () => {}, onState = () => {}, onNotice = () => {}, getSettings = () => ({}), getLang = () => 'mr' } = {}) {
+    Object.assign(this, { onInterim, onState, onNotice, getSettings, getLang });
     this.rec = null;
-    this.cloud = { tts: false, stt: false };
+    this.serverKey = false; // the server has SARVAM_API_KEY
     this.audio = null;
-    this.speaking = false;
     this.voices = [];
+    this.keep = []; // Chrome drops "end" events of utterances that were garbage collected
     this.loadVoices();
     if (typeof speechSynthesis !== 'undefined') speechSynthesis.onvoiceschanged = () => this.loadVoices();
   }
 
-  get canListen() { return !!Rec || this.cloud.stt; }
-  get canSpeak() { return this.cloud.tts || (typeof speechSynthesis !== 'undefined'); }
+  get key() { return (this.getSettings().sarvamKey || '').trim(); }
+  get cloudTts() { return !this.ttsBroken && (!!this.key || this.serverKey); }
+  get cloudStt() { return !this.sttBroken && (!!this.key || this.serverKey) && this.getSettings().cloudStt !== false && typeof MediaRecorder !== 'undefined'; }
+  get canListen() { return !!Rec || this.cloudStt; }
+  lang() { return LANGS[this.getLang()] || LANGS.mr; }
 
   loadVoices() {
     if (typeof speechSynthesis === 'undefined') return;
@@ -27,49 +31,53 @@ export class Voice {
   }
 
   pickVoice() {
-    const v = this.voices;
-    return v.find(x => /^mr(-|_|$)/i.test(x.lang)) || v.find(x => /marathi/i.test(x.name))
-      || v.find(x => /^hi(-|_|$)/i.test(x.lang)) || v.find(x => /hindi/i.test(x.name)) || null;
+    const code = this.lang().voice;
+    const v = this.voices.filter(x => x.lang.toLowerCase().replace('_', '-').split('-')[0] === code || (code === 'or' && /^od/i.test(x.lang)));
+    if (code === 'en') return v.find(x => /-IN/i.test(x.lang)) || v[0] || null;
+    return v[0] || null;
   }
 
+  hasVoice() { return this.cloudTts || !!this.pickVoice(); }
+
   voiceName() {
-    if (this.cloud.tts) return 'Sarvam (Marathi)';
+    if (this.cloudTts) return 'Sarvam Bulbul';
     const p = this.pickVoice();
-    return p ? `${p.name} (${p.lang})` : 'no Marathi/Hindi voice found';
+    return p ? `${p.name} (${p.lang})` : '—';
   }
 
   cancel() {
     try { if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel(); } catch (e) { /* ignore */ }
     if (this.audio) { this.audio.pause(); this.audio = null; }
     this.stopListening();
-    this.speaking = false;
   }
 
-  // Speak Marathi text. Resolves when finished (or after a safe timeout, because some browsers never fire "end").
   async speak(text) {
     if (!text) return;
     this.stopListening();
-    this.speaking = true;
     this.onState('speaking');
     try {
-      if (this.cloud.tts) {
-        const ok = await this.speakCloud(text);
-        if (ok) return;
-      }
+      if (this.cloudTts && await this.speakCloud(text)) return;
       await this.speakBrowser(text);
     } finally {
-      this.speaking = false;
       this.onState('idle');
     }
   }
 
   async speakCloud(text) {
     try {
-      const r = await fetch('api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, pace: this.getSettings().rate || 0.9 }) });
-      if (!r.ok) return false;
-      const { audio } = await r.json();
-      if (!audio) return false;
+      const pace = Math.min(2, Math.max(0.5, this.getSettings().rate || 1));
+      let audio;
+      if (this.key) {
+        const r = await fetch(SARVAM + '/text-to-speech', { method: 'POST', headers: { 'api-subscription-key': this.key, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: text.slice(0, 2500), language_code: this.lang().sarvam, model: 'bulbul:v3', speaker: 'priya', pace }) });
+        if (!r.ok) throw new Error('sarvam ' + r.status);
+        audio = ((await r.json()).audios || []).join('');
+      } else {
+        const r = await fetch('api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, pace, lang: this.lang().sarvam }) });
+        if (!r.ok) throw new Error('server ' + r.status);
+        audio = (await r.json()).audio;
+      }
+      if (!audio) throw new Error('no audio');
       await new Promise(resolve => {
         const a = new Audio('data:audio/wav;base64,' + audio);
         this.audio = a;
@@ -78,25 +86,44 @@ export class Voice {
       });
       this.audio = null;
       return true;
-    } catch (e) { return false; }
+    } catch (e) {
+      this.ttsBroken = true; // use the browser voice for the rest of this session
+      this.onNotice('cloudFailed');
+      return false;
+    }
   }
 
   speakBrowser(text) {
-    if (typeof speechSynthesis === 'undefined') return new Promise(r => setTimeout(r, Math.min(4000, 60 * text.length)));
+    if (typeof speechSynthesis === 'undefined') return new Promise(r => setTimeout(r, Math.min(3000, 50 * text.length)));
     const voice = this.pickVoice();
-    const rate = this.getSettings().rate || 0.9;
-    // Short sentences: Chrome cuts long utterances, and short ones sound clearer.
-    const chunks = text.split(/(?<=[.?!।])\s+/).filter(Boolean);
+    const rate = this.getSettings().rate || 1;
+    // One utterance when short (each new one adds a start-up delay); split long text, because Chrome cuts it off.
+    const chunks = text.length > 180 ? text.split(/(?<=[.?!।])\s+/).filter(Boolean) : [text];
+    if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
+    this.keep = [];
     return chunks.reduce((p, chunk) => p.then(() => new Promise(resolve => {
       const u = new SpeechSynthesisUtterance(chunk);
-      if (voice) { u.voice = voice; u.lang = voice.lang; } else u.lang = 'mr-IN';
+      this.keep.push(u);
+      if (voice) { u.voice = voice; u.lang = voice.lang; } else u.lang = this.lang().stt;
       u.rate = rate;
       let done = false;
       const finish = () => { if (!done) { done = true; clearTimeout(t); resolve(); } };
-      const t = setTimeout(finish, 2500 + chunk.length * 110);
+      const t = setTimeout(finish, 1500 + chunk.length * 85 / rate); // safety net if "end" never fires
       u.onend = finish; u.onerror = finish;
       speechSynthesis.speak(u);
     })), Promise.resolve());
+  }
+
+  // A short, quiet tone so people know when to speak (speaking too early is the most common reason a word is missed).
+  beep() {
+    if (!this.getSettings().beep) return;
+    try {
+      const ctx = this.ac || (this.ac = new (window.AudioContext || window.webkitAudioContext)());
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = 880; g.gain.value = 0.05;
+      o.connect(g); g.connect(ctx.destination);
+      o.start(); o.stop(ctx.currentTime + 0.07);
+    } catch (e) { /* no audio */ }
   }
 
   stopListening() {
@@ -104,59 +131,72 @@ export class Voice {
     if (this.recorder && this.recorder.state !== 'inactive') { try { this.recorder.stop(); } catch (e) { /* ignore */ } }
   }
 
-  // Listen once. Resolves { text, alts, error } where error is null, 'no-speech', 'not-allowed', 'network' or 'unsupported'.
-  listen({ lang } = {}) {
-    if (this.cloud.stt) return this.listenCloud();
+  // Listen once. `accept(text)` says whether a heard text is already a usable answer: if so we stop at once instead of
+  // waiting for the engine to decide the person has finished. Resolves { text, alts, error }.
+  listen({ accept = null, stableMs = 500, silenceMs = 7000, maxMs = 11000 } = {}) {
+    if (this.cloudStt) return this.listenCloud();
     if (!Rec) return Promise.resolve({ text: '', alts: [], error: 'unsupported' });
-    const settings = this.getSettings();
     return new Promise(resolve => {
       const rec = new Rec();
       this.rec = rec;
-      rec.lang = lang || settings.sttLang || 'mr-IN';
+      rec.lang = this.lang().stt;
       rec.interimResults = true;
-      rec.maxAlternatives = 3;
-      rec.continuous = false;
-      let finalText = '', alts = [], error = null, settled = false;
-      const done = () => {
-        if (settled) return; settled = true;
-        this.rec = null;
+      rec.maxAlternatives = 4;
+      rec.continuous = !ANDROID; // Android repeats results in continuous mode
+      let text = '', cands = [], error = null, settled = false, heard = false;
+      let stable = null, silenceT = null, maxT = null;
+      const finish = chosen => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(stable); clearTimeout(silenceT); clearTimeout(maxT);
+        try { rec.abort(); } catch (e) { /* ignore */ }
+        if (this.rec === rec) this.rec = null;
         this.onState('idle');
-        resolve({ text: finalText.trim(), alts, error: finalText ? null : (error || 'no-speech') });
+        const out = String(chosen ?? text).trim();
+        resolve({ text: out, alts: cands, error: out ? null : (error || 'no-speech') });
       };
-      rec.onstart = () => this.onState('listening');
+      rec.onstart = () => { this.onState('listening'); this.beep(); };
       rec.onresult = ev => {
-        let interim = '';
-        for (let i = ev.resultIndex; i < ev.results.length; i++) {
-          const res = ev.results[i];
-          if (res.isFinal) {
-            finalText += res[0].transcript + ' ';
-            alts = Array.from(res).map(a => a.transcript);
-          } else interim += res[0].transcript;
-        }
-        this.onInterim((finalText + interim).trim());
+        heard = true;
+        const parts = [];
+        for (let i = 0; i < ev.results.length; i++) parts.push(ev.results[i][0].transcript.trim());
+        text = parts.join(' ').trim();
+        const last = ev.results[ev.results.length - 1];
+        const prefix = parts.slice(0, -1).join(' ');
+        cands = [text, ...Array.from(last).slice(1).map(a => (prefix + ' ' + a.transcript).trim())];
+        this.onInterim(text);
+        clearTimeout(stable);
+        const ok = accept ? cands.find(c => accept(c)) : null;
+        if (ok) stable = setTimeout(() => finish(ok), last.isFinal ? 0 : stableMs);
+        else if (last.isFinal && rec.continuous) stable = setTimeout(() => finish(), 800);
       };
-      rec.onerror = ev => { error = ev.error === 'no-speech' || ev.error === 'aborted' ? 'no-speech' : (ev.error === 'not-allowed' || ev.error === 'service-not-allowed' ? 'not-allowed' : ev.error === 'network' ? 'network' : ev.error); };
-      rec.onend = done;
-      try { rec.start(); } catch (e) { error = 'busy'; done(); }
-      setTimeout(() => { if (!settled) { try { rec.stop(); } catch (e) { /* ignore */ } } }, 9000);
+      rec.onerror = ev => {
+        error = ev.error === 'no-speech' || ev.error === 'aborted' ? 'no-speech'
+          : ev.error === 'not-allowed' || ev.error === 'service-not-allowed' ? 'not-allowed'
+          : ev.error === 'network' ? 'network' : ev.error === 'language-not-supported' ? 'unsupported' : ev.error;
+      };
+      rec.onend = () => finish();
+      silenceT = setTimeout(() => { if (!heard) finish(); }, silenceMs);
+      maxT = setTimeout(() => finish(), maxMs);
+      try { rec.start(); } catch (e) { error = 'busy'; finish(); }
     });
   }
 
-  // Record until about 1.2 s of quiet (or 8 s), then send to the server's Sarvam proxy.
+  // Record until about 0.8 s of quiet (or 8 s), then transcribe with Sarvam (directly, or through our server).
   async listenCloud() {
     let stream;
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
     catch (e) { return { text: '', alts: [], error: 'not-allowed' }; }
     this.onState('listening');
+    this.beep();
     const recorder = new MediaRecorder(stream);
     this.recorder = recorder;
     const chunks = [];
     recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const src = ctx.createMediaStreamSource(stream);
     const an = ctx.createAnalyser();
     an.fftSize = 1024;
-    src.connect(an);
+    ctx.createMediaStreamSource(stream).connect(an);
     const buf = new Uint8Array(an.fftSize);
     let heard = false, quietSince = performance.now();
     const start = performance.now();
@@ -170,7 +210,7 @@ export class Voice {
         const rms = Math.sqrt(sum / buf.length);
         const now = performance.now();
         if (rms > 6) { heard = true; quietSince = now; }
-        if ((heard && now - quietSince > 1200) || now - start > 8000 || (!heard && now - start > 6000)) { recorder.stop(); return; }
+        if ((heard && now - quietSince > 800) || now - start > 8000 || (!heard && now - start > 6500)) { recorder.stop(); return; }
         requestAnimationFrame(tick);
       };
       tick();
@@ -181,11 +221,27 @@ export class Voice {
     if (!heard) return { text: '', alts: [], error: 'no-speech' };
     try {
       const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
-      const r = await fetch('api/stt', { method: 'POST', headers: { 'Content-Type': blob.type }, body: blob });
-      if (!r.ok) return { text: '', alts: [], error: 'network' };
-      const { text } = await r.json();
-      this.onInterim(text || '');
-      return { text: (text || '').trim(), alts: [], error: text ? null : 'no-speech' };
-    } catch (e) { return { text: '', alts: [], error: 'network' }; }
+      let text;
+      if (this.key) {
+        const form = new FormData();
+        form.append('file', blob, 'speech.' + (/ogg/.test(blob.type) ? 'ogg' : /mp4/.test(blob.type) ? 'm4a' : 'webm'));
+        form.append('model', 'saaras:v4');
+        form.append('mode', 'transcribe');
+        form.append('language_code', this.lang().sarvam);
+        const r = await fetch(SARVAM + '/speech-to-text', { method: 'POST', headers: { 'api-subscription-key': this.key }, body: form });
+        if (!r.ok) throw new Error('sarvam ' + r.status);
+        text = (await r.json()).transcript || '';
+      } else {
+        const r = await fetch('api/stt?lang=' + encodeURIComponent(this.lang().sarvam), { method: 'POST', headers: { 'Content-Type': blob.type }, body: blob });
+        if (!r.ok) throw new Error('server ' + r.status);
+        text = (await r.json()).text || '';
+      }
+      this.onInterim(text);
+      return { text: text.trim(), alts: [], error: text ? null : 'no-speech' };
+    } catch (e) {
+      this.sttBroken = !!Rec; // fall back to the browser's recognition; the question is asked again
+      this.onNotice('cloudFailed');
+      return { text: '', alts: [], error: Rec ? 'no-speech' : 'network' };
+    }
   }
 }

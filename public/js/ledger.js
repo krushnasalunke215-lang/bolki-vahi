@@ -1,13 +1,12 @@
 // Bolki Vahi: the group's book. Pure functions over a plain state object, so they run in the browser and in tests.
-import { toMarathiWords, rupees } from './numbers.js';
-import { polite } from './intents.js';
+import { DEMO } from './demo-data.js';
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 const today = () => new Date().toISOString().slice(0, 10);
 
-export function newGroup({ name, village = '', monthlySaving = 200, interestRatePct = 1, openingCash = 0, members = [] }) {
+export function newGroup({ name, village = '', lang = 'mr', monthlySaving = 200, interestRatePct = 1, openingCash = 0, members = [] }) {
   return {
-    id: uid(), name, village, monthlySaving, interestRatePct, openingCash,
+    id: uid(), name, village, lang, monthlySaving, interestRatePct, openingCash,
     createdAt: today(),
     members: members.map(n => ({ id: uid(), name: n, joined: today(), active: true })),
     meetings: [],
@@ -16,16 +15,6 @@ export function newGroup({ name, village = '', monthlySaving = 200, interestRate
 
 export function activeMembers(group) {
   return group.members.filter(m => m.active !== false);
-}
-
-export function allEntries(group, { upTo = null, closedOnly = false } = {}) {
-  const out = [];
-  for (const mt of group.meetings) {
-    if (closedOnly && mt.status !== 'closed') continue;
-    out.push(...mt.entries);
-    if (upTo && mt.id === upTo) break;
-  }
-  return out;
 }
 
 // Savings, loan still owed and interest paid for one member.
@@ -79,7 +68,7 @@ export function meetingTotals(group, meeting) {
   return t;
 }
 
-// The five SHG rules (Panchasutra): meetings, savings, inter-loaning, repayment, books.
+// The five SHG rules (Panchasutra): meetings, savings, inter-loaning, repayment, books. Language-free data.
 export function panchasutra(group, meeting) {
   const present = Object.entries(meeting.attendance || {}).filter(([, p]) => p).map(([id]) => id);
   const savedIds = new Set(meeting.entries.filter(e => e.type === 'savings' && e.amount > 0).map(e => e.memberId));
@@ -90,67 +79,21 @@ export function panchasutra(group, meeting) {
     const tookNow = meeting.entries.some(e => e.memberId === m.id && e.type === 'loan');
     return before.outstanding > 0 && !paidNow && !tookNow && meeting.attendance && meeting.attendance[m.id];
   });
-  const booksOk = meeting.status === 'closed' && (meeting.cashCounted == null || meeting.cashCounted === meetingTotals(group, meeting).net);
+  const counted = meeting.cashCounted != null;
+  const booksOk = meeting.status === 'closed' && (!counted || meeting.cashCounted === meetingTotals(group, meeting).net);
   return [
-    { key: 'meeting', label: 'नियमित बैठक', ok: present.length > 0, note: `${present.length} सदस्य हजर` },
-    { key: 'savings', label: 'नियमित बचत', ok: present.length > 0 && present.every(id => savedIds.has(id)), note: `${present.length} पैकी ${savedIds.size} जणींची बचत` },
-    { key: 'loans', label: 'अंतर्गत कर्ज', ok: anyLoans, note: anyLoans ? 'गटातून कर्ज दिले जाते' : 'अजून कर्ज नाही' },
-    { key: 'repay', label: 'वेळेवर परतफेड', ok: repayDue.length === 0, note: repayDue.length ? `${repayDue.length} जणींचा हप्ता बाकी` : 'सर्व हप्ते भरले' },
-    { key: 'books', label: 'अद्ययावत हिशोब', ok: booksOk, note: meeting.cashCounted == null ? 'हिशोब बैठकीतच लिहिला' : (booksOk ? 'रोख आणि हिशोब जुळले' : 'रोख आणि हिशोबात फरक') },
+    { key: 'meeting', ok: present.length > 0, present: present.length },
+    { key: 'savings', ok: present.length > 0 && present.every(id => savedIds.has(id)), present: present.length, saved: savedIds.size },
+    { key: 'loans', ok: anyLoans },
+    { key: 'repay', ok: repayDue.length === 0, due: repayDue.length },
+    { key: 'books', ok: booksOk, counted },
   ];
 }
 
-const w = n => toMarathiWords(n) + ' रुपये';
-
-// What the app reads aloud at the end of the meeting.
-export function summarySpeech(group, meeting) {
-  const t = meetingTotals(group, meeting);
-  const parts = [
-    `आजचा हिशोब ऐका.`,
-    `${t.members} पैकी ${t.present} सदस्य हजर होत्या.`,
-    `आज एकूण बचत ${w(t.savings)}.`,
-  ];
-  if (t.repayment || t.interest) parts.push(`कर्ज परतफेड ${w(t.repayment)}, आणि व्याज ${w(t.interest)}.`);
-  if (t.loan) parts.push(`नवीन कर्ज ${w(t.loan)} दिले.`);
-  parts.push(`आता गटाकडे एकूण शिल्लक ${w(t.cashInHand)} आहे.`);
-  return parts.join(' ');
-}
-
-export function memberSpeech(group, member) {
-  const b = memberBalance(group, member.id);
-  let s = `${polite(member.name)}, तुमची एकूण बचत ${w(b.savings)} आहे.`;
-  s += b.outstanding > 0 ? ` तुमचे कर्ज ${w(b.outstanding)} बाकी आहे.` : ' तुमच्यावर कर्ज नाही.';
-  return s;
-}
-
-// Text for WhatsApp (digits, short lines).
-export function summaryText(group, meeting) {
-  const t = meetingTotals(group, meeting);
-  const name = m => (group.members.find(x => x.id === m) || {}).name || '';
-  const lines = [
-    `📒 ${group.name}${group.village ? ' (' + group.village + ')' : ''}`,
-    `बैठक: ${meeting.date}`,
-    `हजर: ${t.present} / ${t.members}`,
-    `बचत: ${rupees(t.savings)}`,
-  ];
-  if (t.repayment || t.interest) lines.push(`परतफेड: ${rupees(t.repayment)} · व्याज: ${rupees(t.interest)}`);
-  if (t.loan) {
-    lines.push(`नवीन कर्ज: ${rupees(t.loan)}`);
-    for (const e of meeting.entries.filter(x => x.type === 'loan')) lines.push(`  • ${name(e.memberId)}: ${rupees(e.amount)}`);
-  }
-  lines.push(`गटाकडील शिल्लक: ${rupees(t.cashInHand)}`);
-  if (meeting.cashCounted != null) lines.push(meeting.cashCounted === t.net ? `✅ आजची रोख ${rupees(t.net)} जुळली` : `⚠️ आजची रोख: हिशोब ${rupees(t.net)}, मोजली ${rupees(meeting.cashCounted)}`);
-  lines.push('— बोलकी वही');
-  return lines.join('\n');
-}
-
-// A demo group so the app has something to show on first start.
-export function demoState() {
-  const g = newGroup({
-    name: 'जय भवानी महिला बचत गट', village: 'माणगाव, रायगड', monthlySaving: 200, interestRatePct: 1, openingCash: 15000,
-    members: ['सुनीता पाटील', 'मीना जाधव', 'शांता कदम', 'लता शिंदे', 'रेखा पवार', 'सविता माने', 'कमल गायकवाड', 'सुमन मोरे',
-      'अनिता साळुंखे', 'मंगल चव्हाण', 'पुष्पा देशमुख', 'उषा भोसले'],
-  });
+// A demo group in any language, with three past meetings, so the app has something to show on first start.
+export function demoGroup(lang = 'mr') {
+  const d = DEMO[lang] || DEMO.mr;
+  const g = newGroup({ name: d.name, village: d.village, lang: DEMO[lang] ? lang : 'mr', monthlySaving: 200, interestRatePct: 1, openingCash: 15000, members: d.members });
   g.demo = true;
   const ids = g.members.map(m => m.id);
   const meeting = (date, absent, loans, repay) => {
@@ -169,11 +112,16 @@ export function demoState() {
   meeting('2026-08-25', [9], [[2, 5000]], []);
   meeting('2026-09-25', [], [[4, 3000]], [[2, 550]]);
   meeting('2026-10-25', [7], [[6, 4000]], [[2, 545], [4, 530]]);
-  return { version: 1, updatedAt: Date.now(), currentGroupId: g.id, groups: [g], settings: defaultSettings() };
+  return g;
+}
+
+export function demoState(lang = 'mr') {
+  const g = demoGroup(lang);
+  return { version: 2, updatedAt: Date.now(), currentGroupId: g.id, groups: [g], settings: defaultSettings() };
 }
 
 export function defaultSettings() {
-  return { handsFree: true, rate: 0.9, sttLang: 'mr-IN', fallbackLang: 'hi-IN', bigText: true };
+  return { v: 2, handsFree: true, rate: 1.05, beep: true, english: true, cloudStt: true, sarvamKey: '' };
 }
 
 export function startMeeting(group) {
