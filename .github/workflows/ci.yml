@@ -16,7 +16,7 @@ jobs:
         run: npm test
       - name: Start with docker compose (no keys)
         run: docker compose up -d --build
-      - name: Main screen and API respond
+      - name: Main screen and API respond (no .env file, no keys)
         run: |
           for i in $(seq 1 30); do curl -fsS http://localhost:8080/api/health && break; sleep 2; done
           curl -fsS http://localhost:8080/ | grep -q "बोलकी वही"

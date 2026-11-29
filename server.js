@@ -12,7 +12,9 @@ const PUBLIC = path.join(ROOT, 'public');
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
 const DATA_FILE = path.join(DATA_DIR, 'state.json');
 const PORT = Number(process.env.PORT) || 8080;
-const SARVAM_KEY = (process.env.SARVAM_API_KEY || '').trim();
+// A placeholder copied from .env.example counts as "key not set".
+const RAW_KEY = (process.env.SARVAM_API_KEY || '').trim();
+const SARVAM_KEY = /^(your|placeholder|changeme|xxx)|here$/i.test(RAW_KEY) ? '' : RAW_KEY;
 const SARVAM = 'https://api.sarvam.ai';
 const MAX_JSON = 2 * 1024 * 1024;
 const MAX_AUDIO = 4 * 1024 * 1024;
