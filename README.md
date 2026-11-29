@@ -2,6 +2,8 @@
 
 **A bachat gat meeting book that listens and reads itself back.**
 
+**Try it:** https://krushnasalunke215-lang.github.io/bolki-vahi/ (Chrome or Edge, allow the microphone) · **Run it:** `docker compose up --build`, then open http://localhost:8080
+
 Women's self-help groups (bachat gats) keep their money in a handwritten notebook that most members cannot read. In my two grandmothers' village groups in Maharashtra, one member writes for everyone. The rest hand over their savings and trust a book they can't check.
 
 Bolki Vahi runs the meeting by voice on one shared phone, in **Marathi and 10 more Indian languages**: Hindi, English, Bengali, Tamil, Telugu, Kannada, Gujarati, Malayalam, Punjabi and Odia. Pick the language from the 🌐 menu on the home screen. Each language has its own demo group.

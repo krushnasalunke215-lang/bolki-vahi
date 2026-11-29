@@ -97,7 +97,10 @@ async def main():
             await call('Runtime.enable'); await call('Log.enable'); await call('Page.enable')
             await call('Emulation.setDeviceMetricsOverride', {'width': 412, 'height': 915, 'deviceScaleFactor': 1, 'mobile': True})
             await call('Page.navigate', {'url': BASE + '/?fast=1'})
-            await asyncio.sleep(3)
+            for _ in range(40):  # wait until the app has booted (slower on a real network)
+                await asyncio.sleep(0.5)
+                if await ev('!!(window.bolki && document.querySelector("[data-act=start]"))', False):
+                    break
             for lang in LANGS:
                 try:
                     res = await asyncio.wait_for(ev(DRIVER + f"('{lang}')"), 60)
