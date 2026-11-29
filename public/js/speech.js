@@ -2,7 +2,7 @@
 // Default (no keys): the browser's own speech recognition and voices.
 // Better: a Sarvam API key, either saved on this phone (Settings) or set on the server (SARVAM_API_KEY).
 import { LANGS } from './i18n.js';
-import { SARVAM_VOICES, SARVAM_FALLBACK, bestVoice, isNatural } from './voices.js';
+import { SARVAM_FALLBACK, sarvamVoiceFor, bestVoice, isNatural } from './voices.js';
 
 const Rec = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
 const ANDROID = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
@@ -52,7 +52,7 @@ export class Voice {
 
   naturalVoice() { return this.cloudTts || isNatural(this.pickVoice()); }
 
-  sarvamVoice() { return SARVAM_VOICES[this.getLang()] || SARVAM_FALLBACK; }
+  sarvamVoice() { return sarvamVoiceFor(this.getLang(), (this.getSettings().sarvamVoices || {})[this.getLang()]); }
 
   voiceName() {
     if (this.cloudTts) return 'Sarvam · ' + (this.sarvamVoice().label || this.sarvamVoice().speaker);
@@ -98,7 +98,7 @@ export class Voice {
         return fetch(SARVAM + '/text-to-speech', { method: 'POST', headers: { 'api-subscription-key': this.key, 'Content-Type': 'application/json' },
           body: JSON.stringify({ text: text.slice(0, 2500), language_code: this.lang().sarvam, model: v.model, speaker: v.speaker, pace, output_audio_codec: 'mp3' }) });
       }
-      return fetch('api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, pace, lang }) });
+      return fetch('api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, pace, lang, speaker: v.speaker }) });
     };
     let r = await ask(sv);
     if (r.status === 400 && this.key) r = await ask(SARVAM_FALLBACK); // persona not available: use a classic voice

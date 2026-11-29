@@ -7,7 +7,7 @@ import { command, matchMember, amountAnswer, isYes, isNo, attendance } from './i
 import { activeMembers, memberBalance, cashInHand, meetingTotals, openMeeting, lastClosedMeeting, newGroup, demoGroup, uid } from './ledger.js';
 import { LANGS, LANG_ORDER, langOf, tr, polite, sample, speakSummary, speakMember, whatsappText, ruleRows } from './i18n.js';
 import { LOGO, MIC, TICK, warli, hue } from './art.js';
-import { voiceChoices } from './voices.js';
+import { voiceChoices, SARVAM_CHOICES } from './voices.js';
 
 const params = new URLSearchParams(location.search);
 const FAST = params.has('fast'); // tests: no speaking, no auto-listening
@@ -412,6 +412,9 @@ function renderSettings() {
       <label>${bi('speed')}<input type="range" min="0.7" max="1.5" step="0.05" data-set="rate" value="${s.rate}"></label>
       <label>${bi('sarvamKey')}<input type="password" data-set="sarvamKey" value="${esc(s.sarvamKey || '')}" autocomplete="off" placeholder="sk_…"></label>
       <p class="muted small">${esc(T('sarvamHelp'))}</p>
+      ${voice.key || voice.serverKey ? `<label>${bi('sarvamVoicePick')}<select data-set="sarvamVoice">
+        ${(SARVAM_CHOICES[L()] || []).map(v => `<option value="${esc(v.speaker)}" ${voice.sarvamVoice().speaker === v.speaker ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}
+      </select></label>` : ''}
       <label class="tog"><input type="checkbox" data-set="cloudStt" ${s.cloudStt !== false ? 'checked' : ''}>${bi('cloudStt')}</label>
       <p class="muted small">${esc(T('voiceLabel'))} ${esc(voice.voiceName())} · ${esc(T('recLabel'))} ${voice.cloudStt ? 'Sarvam Saaras' : (voice.canListen ? 'browser' : '—')}
         · Sarvam: ${esc(T(voice.key || voice.serverKey ? 'keySet' : 'keyNotSet'))}</p>
@@ -500,6 +503,10 @@ document.addEventListener('change', ev => {
   const el = ev.target;
   if (el.dataset.set) {
     const s = store.state.settings;
+    if (el.dataset.set === 'sarvamVoice') {
+      s.sarvamVoices = { ...(s.sarvamVoices || {}), [L()]: el.value }; voice.ttsBroken = false; store.save();
+      const line = T('testPhrase', polite(L(), (activeMembers(store.group)[0] || { name: 'Sunita' }).name)); ui.said(line); voice.speak(line); return;
+    }
     if (el.dataset.set === 'voice') { s.voices = { ...(s.voices || {}), [L()]: el.value }; store.save(); voice.speak(T('testPhrase', polite(L(), (activeMembers(store.group)[0] || { name: 'Sunita' }).name))); return; }
     s[el.dataset.set] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? Number(el.value) : el.value.trim();
     if (el.dataset.set === 'sarvamKey') { voice.ttsBroken = false; voice.sttBroken = false; }

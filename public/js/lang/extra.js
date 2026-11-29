@@ -1,11 +1,11 @@
 // Labels added with the second design: the voice state, today's collection, the home "how it works" strip and the
 // summary screen. Merged over each language file in i18n.js.
 export default {
-  en: { voiceHint: 'For a natural Indian voice, add a free Sarvam key in Settings', voicePick: 'Browser voice', autoVoice: 'Automatic (most natural)', speakingNow: 'The app is speaking…', collectedToday: 'collected today', howTitle: 'How it works', how1: 'She says the amount', how2: 'The app repeats it',
+  en: { sarvamVoicePick: 'Sarvam voice (natural Indian)', voiceHint: 'For a natural Indian voice, add a free Sarvam key in Settings', voicePick: 'Browser voice', autoVoice: 'Automatic (most natural)', speakingNow: 'The app is speaking…', collectedToday: 'collected today', howTitle: 'How it works', how1: 'She says the amount', how2: 'The app repeats it',
     how3: '"Yes" saves it', meetingDone: 'Meeting complete', askBalance: "Hear a member's balance", rulesScore: n => `${n} of 5 SHG rules met`, typeInstead: 'Type instead' },
-  mr: { voiceHint: 'नैसर्गिक मराठी आवाजासाठी सेटिंग्जमध्ये मोफत Sarvam key टाका', voicePick: 'ब्राउझरचा आवाज', autoVoice: 'आपोआप (सर्वात नैसर्गिक)', speakingNow: 'ॲप बोलत आहे…', collectedToday: 'आज जमा', howTitle: 'कसे चालते', how1: 'ती रक्कम सांगते', how2: 'ॲप पुन्हा सांगते',
+  mr: { sarvamVoicePick: 'Sarvam आवाज (नैसर्गिक भारतीय)', voiceHint: 'नैसर्गिक मराठी आवाजासाठी सेटिंग्जमध्ये मोफत Sarvam key टाका', voicePick: 'ब्राउझरचा आवाज', autoVoice: 'आपोआप (सर्वात नैसर्गिक)', speakingNow: 'ॲप बोलत आहे…', collectedToday: 'आज जमा', howTitle: 'कसे चालते', how1: 'ती रक्कम सांगते', how2: 'ॲप पुन्हा सांगते',
     how3: '"हो" म्हणताच नोंद', meetingDone: 'बैठक पूर्ण', askBalance: 'सदस्याची शिल्लक ऐका', rulesScore: n => `पंचसूत्रापैकी ${n}/5 पूर्ण`, typeInstead: 'टाइप करा' },
-  hi: { voiceHint: 'प्राकृतिक भारतीय आवाज़ के लिए सेटिंग्स में मुफ़्त Sarvam key डालें', voicePick: 'ब्राउज़र की आवाज़', autoVoice: 'अपने आप (सबसे प्राकृतिक)', speakingNow: 'ऐप बोल रहा है…', collectedToday: 'आज जमा', howTitle: 'कैसे काम करता है', how1: 'वह रकम बोलती है', how2: 'ऐप दोहराता है',
+  hi: { sarvamVoicePick: 'Sarvam आवाज़ (प्राकृतिक भारतीय)', voiceHint: 'प्राकृतिक भारतीय आवाज़ के लिए सेटिंग्स में मुफ़्त Sarvam key डालें', voicePick: 'ब्राउज़र की आवाज़', autoVoice: 'अपने आप (सबसे प्राकृतिक)', speakingNow: 'ऐप बोल रहा है…', collectedToday: 'आज जमा', howTitle: 'कैसे काम करता है', how1: 'वह रकम बोलती है', how2: 'ऐप दोहराता है',
     how3: '"हाँ" कहते ही दर्ज', meetingDone: 'बैठक पूरी', askBalance: 'सदस्य का हिसाब सुनें', rulesScore: n => `पंचसूत्र में ${n}/5 पूरे`, typeInstead: 'टाइप करें' },
   bn: { appTag: 'যে হিসাবের খাতা কথা বলে', speakingNow: 'অ্যাপ বলছে…', collectedToday: 'আজ জমা', howTitle: 'কীভাবে কাজ করে', how1: 'তিনি টাকার অঙ্ক বলেন',
     how2: 'অ্যাপ আবার বলে', how3: '"হ্যাঁ" বললেই লেখা হয়', meetingDone: 'সভা সম্পূর্ণ', askBalance: 'সদস্যের হিসাব শুনুন', rulesScore: n => `পঞ্চসূত্রের ${n}/5 পূর্ণ`,
