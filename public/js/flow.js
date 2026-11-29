@@ -189,6 +189,9 @@ export class MeetingFlow {
     const mt = this.meeting;
     let tries = 0;
     let say = `${this.p(m.name)}?`;
+    const all = activeMembers(this.group);
+    const nxt = all[all.indexOf(m) + 1];
+    this.voice.prefetch && this.voice.prefetch(nxt ? `${this.p(nxt.name)}?` : this.t('savAsk', this.p(all[0].name)));
     for (;;) {
       const a = await this.ask({ stage: 'att', kind: 'presence', member: m, progress: `${i + 1} / ${n}`, say, question: this.t('qPresent') });
       const c = await this.handleCommand(a); if (c) return c;
@@ -241,6 +244,12 @@ export class MeetingFlow {
     const mt = this.meeting;
     if (!mt.attendance[m.id]) return 'skip';
     const present = activeMembers(this.group).filter(x => mt.attendance[x.id]);
+    const usual = Number(this.group.monthlySaving) || 0;
+    const nxt = present[present.findIndex(x => x.id === m.id) + 1];
+    if (this.voice.prefetch) {
+      if (usual) this.voice.prefetch(this.t('confirm', this.a(usual)));
+      if (nxt) this.voice.prefetch(this.t('savAsk', this.p(nxt.name)));
+    }
     const r = await this.askAmount({
       stage: 'sav', member: m, progress: `${present.findIndex(x => x.id === m.id) + 1} / ${present.length}`, usual: Number(this.group.monthlySaving) || 0,
       say: this.t('savAsk', this.p(m.name)), question: this.t('qSavings'),

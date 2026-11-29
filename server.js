@@ -5,6 +5,7 @@ import { readFile, writeFile, rename, mkdir, stat } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SARVAM_VOICES, SARVAM_FALLBACK } from './public/js/voices.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -58,13 +59,18 @@ async function loadState() {
 }
 
 const LANG_OK = /^(hi|bn|ta|te|kn|ml|mr|gu|pa|od|en)-IN$/;
+// The app sends a short language code (mr, hi, ta…); Sarvam wants BCP-47 codes, and Odia is "od-IN".
+const SHORT = { mr: 'mr-IN', hi: 'hi-IN', en: 'en-IN', bn: 'bn-IN', ta: 'ta-IN', te: 'te-IN', kn: 'kn-IN', gu: 'gu-IN', ml: 'ml-IN', pa: 'pa-IN', or: 'od-IN' };
 async function sarvamTTS(text, pace, lang) {
-  const r = await fetch(SARVAM + '/text-to-speech', {
+  const code = SHORT[lang] ? lang : 'mr';
+  const call = v => fetch(SARVAM + '/text-to-speech', {
     method: 'POST',
     headers: { 'api-subscription-key': SARVAM_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text: text.slice(0, 2500), language_code: LANG_OK.test(lang) ? lang : 'mr-IN', model: 'bulbul:v3', speaker: process.env.SARVAM_SPEAKER || 'priya',
-      pace: Math.min(2, Math.max(0.5, Number(pace) || 0.9)) }),
+    body: JSON.stringify({ text: text.slice(0, 2500), language_code: SHORT[code], model: v.model, speaker: v.speaker,
+      pace: Math.min(2, Math.max(0.5, Number(pace) || 1)), output_audio_codec: 'mp3' }),
   });
+  let r = await call(SARVAM_VOICES[code] || SARVAM_FALLBACK);
+  if (r.status === 400) r = await call(SARVAM_FALLBACK);
   if (!r.ok) throw new Error('sarvam tts ' + r.status);
   const j = await r.json();
   return (j.audios || []).join('');
@@ -76,7 +82,7 @@ async function sarvamSTT(buf, type, lang) {
   form.append('file', new Blob([buf], { type: type || 'audio/webm' }), 'speech.' + ext);
   form.append('model', 'saaras:v4');
   form.append('mode', 'transcribe');
-  form.append('language_code', LANG_OK.test(lang) ? lang : 'mr-IN');
+  form.append('language_code', LANG_OK.test(lang) ? lang : (SHORT[lang] || 'mr-IN'));
   const r = await fetch(SARVAM + '/speech-to-text', { method: 'POST', headers: { 'api-subscription-key': SARVAM_KEY }, body: form });
   if (!r.ok) throw new Error('sarvam stt ' + r.status);
   const j = await r.json();
@@ -118,7 +124,7 @@ const server = http.createServer(async (req, res) => {
       if (!SARVAM_KEY) return send(res, 503, { error: 'key not set' });
       const { text, pace, lang } = JSON.parse((await readBody(req, 20000)).toString('utf8'));
       if (!text || typeof text !== 'string') return send(res, 400, { error: 'text required' });
-      return send(res, 200, { audio: await sarvamTTS(text, pace, lang) });
+      return send(res, 200, { audio: await sarvamTTS(text, pace, lang), type: 'audio/mpeg' });
     }
     if (p === '/api/stt' && req.method === 'POST') {
       if (!SARVAM_KEY) return send(res, 503, { error: 'key not set' });

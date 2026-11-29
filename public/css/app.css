@@ -67,6 +67,8 @@ body.in-meeting .view { padding-bottom: calc(var(--dock) + 20px); }
 .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
 .tile { display: flex; flex-direction: column; align-items: center; gap: 6px; background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 14px 6px; text-align: center; text-decoration: none; color: var(--ink); font-weight: 700; font-size: 18px; line-height: 1.2; min-width: 0; overflow-wrap: anywhere; }
 .tile .ic { width: 54px; height: 54px; border-radius: 16px; display: grid; place-items: center; font-size: 28px; background: var(--gold-soft); }
+.hint { display: block; background: #EAF1FF; color: #1A43A8; border-radius: 16px; padding: 10px 14px; margin: -6px 0 14px; font-size: 17px; font-weight: 700; text-decoration: none; }
+.hint .en { color: #1A43A8; }
 .note { color: var(--muted); font-size: 16px; text-align: center; margin-top: 14px; }
 .warn { background: var(--no-soft); color: var(--no); border-radius: 14px; padding: 12px 14px; font-size: 18px; }
 .okline { background: var(--yes-soft); color: var(--yes); border-radius: 14px; padding: 12px 14px; font-weight: 700; margin: 12px 0 0; }

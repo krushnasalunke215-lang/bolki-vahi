@@ -7,6 +7,7 @@ import { command, matchMember, amountAnswer, isYes, isNo, attendance } from './i
 import { activeMembers, memberBalance, cashInHand, meetingTotals, openMeeting, lastClosedMeeting, newGroup, demoGroup, uid } from './ledger.js';
 import { LANGS, LANG_ORDER, langOf, tr, polite, sample, speakSummary, speakMember, whatsappText, ruleRows } from './i18n.js';
 import { LOGO, MIC, TICK, warli, hue } from './art.js';
+import { voiceChoices } from './voices.js';
 
 const params = new URLSearchParams(location.search);
 const FAST = params.has('fast'); // tests: no speaking, no auto-listening
@@ -148,6 +149,7 @@ function renderHome() {
     </section>
     ${!voice.canListen ? `<p class="warn">${bi('noSpeechBrowser')}</p>` : ''}
     ${voice.canListen && !voice.hasVoice() ? `<p class="warn">${bi('noVoiceLang')}</p>` : ''}
+    ${voice.canListen && !voice.cloudTts && (voice.borrowedVoice() || !voice.naturalVoice()) ? `<a class="hint" href="#/settings">🔈 ${bi('voiceHint')}</a>` : ''}
     <button class="cta" data-act="start"><span class="cta-mic">${MIC}</span><span class="lbl">${bi(open ? 'resume' : 'start')}</span><span class="go" aria-hidden="true">›</span></button>
     <p class="how-t">${esc(T('howTitle'))}</p>
     <div class="how"><div><i>🗣️</i>${esc(T('how1'))}</div><div><i>🔁</i>${esc(T('how2'))}</div><div><i>✅</i>${esc(T('how3'))}</div></div>
@@ -403,6 +405,10 @@ function renderSettings() {
       <label class="tog"><input type="checkbox" data-set="handsFree" ${s.handsFree ? 'checked' : ''}>${bi('handsFree')}</label>
       <label class="tog"><input type="checkbox" data-set="beep" ${s.beep ? 'checked' : ''}>${bi('beep')}</label>
       <label class="tog"><input type="checkbox" data-set="english" ${s.english !== false ? 'checked' : ''}>${bi('showEnglish')}</label>
+      <label>${bi('voicePick')}<select data-set="voice">
+        <option value="">${esc(T('autoVoice'))}</option>
+        ${voiceChoices(voice.voices, LANGS[L()].voice).map(v => `<option value="${esc(v.name)}" ${((s.voices || {})[L()] === v.name) ? 'selected' : ''}>${esc(v.name)} · ${esc(v.lang)}</option>`).join('')}
+      </select></label>
       <label>${bi('speed')}<input type="range" min="0.7" max="1.5" step="0.05" data-set="rate" value="${s.rate}"></label>
       <label>${bi('sarvamKey')}<input type="password" data-set="sarvamKey" value="${esc(s.sarvamKey || '')}" autocomplete="off" placeholder="sk_…"></label>
       <p class="muted small">${esc(T('sarvamHelp'))}</p>
@@ -494,6 +500,7 @@ document.addEventListener('change', ev => {
   const el = ev.target;
   if (el.dataset.set) {
     const s = store.state.settings;
+    if (el.dataset.set === 'voice') { s.voices = { ...(s.voices || {}), [L()]: el.value }; store.save(); voice.speak(T('testPhrase', polite(L(), (activeMembers(store.group)[0] || { name: 'Sunita' }).name))); return; }
     s[el.dataset.set] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? Number(el.value) : el.value.trim();
     if (el.dataset.set === 'sarvamKey') { voice.ttsBroken = false; voice.sttBroken = false; }
     store.save();

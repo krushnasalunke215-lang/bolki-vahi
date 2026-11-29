@@ -2,6 +2,7 @@
 // Default (no keys): the browser's own speech recognition and voices.
 // Better: a Sarvam API key, either saved on this phone (Settings) or set on the server (SARVAM_API_KEY).
 import { LANGS } from './i18n.js';
+import { SARVAM_VOICES, SARVAM_FALLBACK, bestVoice, isNatural } from './voices.js';
 
 const Rec = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
 const ANDROID = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
@@ -30,17 +31,31 @@ export class Voice {
     this.voices = speechSynthesis.getVoices();
   }
 
+  // The chosen browser voice (Settings), or the most natural one available for the language.
+  // The chosen browser voice (Settings), or the most natural one available for the language.
+  // The chosen browser voice (Settings), or the most natural one available for the language.
   pickVoice() {
     const code = this.lang().voice;
-    const v = this.voices.filter(x => x.lang.toLowerCase().replace('_', '-').split('-')[0] === code || (code === 'or' && /^od/i.test(x.lang)));
-    if (code === 'en') return v.find(x => /-IN/i.test(x.lang)) || v[0] || null;
-    return v[0] || null;
+    const chosen = (this.getSettings().voices || {})[this.getLang()];
+    if (chosen) { const v = this.voices.find(x => x.name === chosen); if (v) return v; }
+    return bestVoice(this.voices, code).voice;
+  }
+
+  // True when Marathi is being read by a Hindi voice (no Marathi voice on this device).
+  borrowedVoice() {
+    if (this.cloudTts) return false;
+    const v = this.pickVoice();
+    return !!v && this.getLang() === 'mr' && !/^mr/i.test(v.lang);
   }
 
   hasVoice() { return this.cloudTts || !!this.pickVoice(); }
 
+  naturalVoice() { return this.cloudTts || isNatural(this.pickVoice()); }
+
+  sarvamVoice() { return SARVAM_VOICES[this.getLang()] || SARVAM_FALLBACK; }
+
   voiceName() {
-    if (this.cloudTts) return 'Sarvam Bulbul';
+    if (this.cloudTts) return 'Sarvam · ' + (this.sarvamVoice().label || this.sarvamVoice().speaker);
     const p = this.pickVoice();
     return p ? `${p.name} (${p.lang})` : '—';
   }
@@ -63,23 +78,54 @@ export class Voice {
     }
   }
 
+  // Natural Indian voice from Sarvam. Each sentence is kept (memory + browser cache), so repeated lines play at once.
+  async cloudAudio(text) {
+    const lang = this.getLang();
+    const sv = this.sarvamVoice();
+    const pace = Math.min(2, Math.max(0.5, this.getSettings().rate || 1));
+    const id = `${lang}|${sv.speaker}|${pace}|${text}`;
+    this.mem = this.mem || new Map();
+    if (this.mem.has(id)) return this.mem.get(id);
+    const cacheUrl = 'https://bolki-vahi.local/tts/' + encodeURIComponent(id);
+    let cache = null;
+    try { cache = typeof caches !== 'undefined' ? await caches.open('bolki-tts-v1') : null; } catch (e) { cache = null; }
+    if (cache) {
+      const hit = await cache.match(cacheUrl);
+      if (hit) { const url = URL.createObjectURL(await hit.blob()); this.mem.set(id, url); return url; }
+    }
+    const ask = async v => {
+      if (this.key) {
+        return fetch(SARVAM + '/text-to-speech', { method: 'POST', headers: { 'api-subscription-key': this.key, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: text.slice(0, 2500), language_code: this.lang().sarvam, model: v.model, speaker: v.speaker, pace, output_audio_codec: 'mp3' }) });
+      }
+      return fetch('api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, pace, lang }) });
+    };
+    let r = await ask(sv);
+    if (r.status === 400 && this.key) r = await ask(SARVAM_FALLBACK); // persona not available: use a classic voice
+    if (!r.ok) throw new Error('sarvam ' + r.status);
+    const j = await r.json();
+    const b64 = (j.audios || []).join('') || j.audio;
+    if (!b64) throw new Error('no audio');
+    const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    const type = j.type || (this.key ? 'audio/mpeg' : 'audio/mpeg');
+    const blob = new Blob([bin], { type });
+    if (cache) { try { await cache.put(cacheUrl, new Response(blob, { headers: { 'Content-Type': type } })); } catch (e) { /* storage full */ } }
+    const url = URL.createObjectURL(blob);
+    this.mem.set(id, url);
+    return url;
+  }
+
+  // Fetch a sentence ahead of time, so it plays with no wait when it is needed.
+  prefetch(text) {
+    if (!text || !this.cloudTts) return;
+    this.cloudAudio(text).catch(() => {});
+  }
+
   async speakCloud(text) {
     try {
-      const pace = Math.min(2, Math.max(0.5, this.getSettings().rate || 1));
-      let audio;
-      if (this.key) {
-        const r = await fetch(SARVAM + '/text-to-speech', { method: 'POST', headers: { 'api-subscription-key': this.key, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: text.slice(0, 2500), language_code: this.lang().sarvam, model: 'bulbul:v3', speaker: 'priya', pace }) });
-        if (!r.ok) throw new Error('sarvam ' + r.status);
-        audio = ((await r.json()).audios || []).join('');
-      } else {
-        const r = await fetch('api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, pace, lang: this.lang().sarvam }) });
-        if (!r.ok) throw new Error('server ' + r.status);
-        audio = (await r.json()).audio;
-      }
-      if (!audio) throw new Error('no audio');
+      const url = await this.cloudAudio(text);
       await new Promise(resolve => {
-        const a = new Audio('data:audio/wav;base64,' + audio);
+        const a = new Audio(url);
         this.audio = a;
         a.onended = a.onerror = () => resolve();
         a.play().catch(() => resolve());
