@@ -44,7 +44,7 @@ Open **http://localhost:8080** in **Chrome or Edge**, then allow the microphone.
 
 | Language | Spoken meeting | Screens | Checked by |
 |---|---|---|---|
-| मराठी Marathi | ✓ | full | real bachat gat members (my grandmothers' groups) |
+| मराठी Marathi | ✓ | full | automated tests; tried by my grandmother (a bachat gat member who can't read or write) over a video call |
 | हिन्दी Hindi, English | ✓ | full | automated tests |
 | Bengali, Tamil, Telugu, Kannada, Gujarati, Malayalam, Punjabi, Odia | ✓ | meeting and home screens; other screens in English | automated tests; translations are machine-drafted and need a native speaker's review |
 
