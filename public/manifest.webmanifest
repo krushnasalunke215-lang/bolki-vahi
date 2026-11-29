@@ -1,0 +1,10 @@
+{
+  "name": "Bolki Vahi · बोलकी वही",
+  "short_name": "Bolki Vahi",
+  "description": "A bachat gat meeting book that listens and reads itself back, in 11 Indian languages.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#FBF4E8",
+  "theme_color": "#6E1D2E",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

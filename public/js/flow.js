@@ -22,6 +22,7 @@ export class MeetingFlow {
   // ---------- asking and answering ----------
   async say(text) {
     if (!text || this.fast) return;
+    if (this.ui.said) this.ui.said(text);
     await this.voice.speak(text);
     await new Promise(r => setTimeout(r, 80)); // let the speaker go quiet before the mic opens
   }
@@ -247,6 +248,7 @@ export class MeetingFlow {
     if (typeof r === 'string') return r === 'skip' ? 'next' : r;
     setEntry(mt, m.id, 'savings', r.amount);
     this.store.save();
+    if (this.ui.saved) this.ui.saved(m, r.amount);
     return 'next';
   }
 
@@ -266,6 +268,7 @@ export class MeetingFlow {
     setEntry(mt, m.id, 'interest', s.interest);
     setEntry(mt, m.id, 'repayment', s.principal);
     this.store.save();
+    if (this.ui.saved) this.ui.saved(m, r.amount);
     return 'next';
   }
 
@@ -314,7 +317,7 @@ export class MeetingFlow {
         addLoan(mt, member.id, amount);
         this.store.save();
         await this.say(this.t('approved'));
-        this.ui.toast(this.t('loanOk', member.name, rupees(amount)));
+        this.ui.toast(this.t('loanOk', member.name, rupees(amount)), 'ok');
       } else {
         await this.say(this.t('notGiven'));
       }

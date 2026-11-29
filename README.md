@@ -17,6 +17,14 @@ Bolki Vahi runs the meeting by voice on one shared phone, in **Marathi and 10 mo
 
 India has **90.9 lakh women's SHGs with 10.05 crore members** (DAY-NRLM, Dec 2025). "Up-to-date books of accounts" is one of the five rules used to grade SHGs for bank loans (Lok Sabha unstarred question 4622, 2019).
 
+## Screens
+
+| Home | Listening | Read-back | Meeting done |
+|---|---|---|---|
+| ![Home](docs/screens/mr_1_home.jpg) | ![Listening](docs/screens/mr_2_listening.jpg) | ![Read-back](docs/screens/mr_3_speaking.jpg) | ![Summary](docs/screens/mr_4_summary.jpg) |
+
+The orb shows what the app is doing: orange to talk, green while it listens, blue while it speaks (with a caption of what it says). The heard words appear above it, with what the app understood (→ ₹200). The row of circles is the meeting circle: who has paid ✓, who is absent, and who is next.
+
 ## Run it
 
 ```bash

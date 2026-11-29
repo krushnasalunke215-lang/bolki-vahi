@@ -14,8 +14,10 @@ import gu from './lang/gu.js';
 import ml from './lang/ml.js';
 import pa from './lang/pa.js';
 import or from './lang/or.js';
+import EXTRA from './lang/extra.js';
 
-const S = { en, mr, hi, bn, ta, te, kn, gu, ml, pa, or };
+const BASE = { en, mr, hi, bn, ta, te, kn, gu, ml, pa, or };
+const S = Object.fromEntries(Object.entries(BASE).map(([k, v]) => [k, { ...v, ...(EXTRA[k] || {}) }]));
 
 // stt: browser speech recognition code. sarvam: Sarvam API code. voice: browser voice language prefix.
 export const LANGS = {
@@ -36,8 +38,8 @@ export const langOf = g => (g && LANGS[g.lang]) ? g.lang : 'mr';
 
 // A string (or the result of a template) in the given language, falling back to English.
 export function tr(lang, key, ...args) {
-  const L = S[lang] || en;
-  const v = L[key] !== undefined ? L[key] : en[key];
+  const L = S[lang] || S.en;
+  const v = L[key] !== undefined ? L[key] : S.en[key];
   if (v === undefined) return key;
   return typeof v === 'function' ? v(...args) : v;
 }
@@ -52,10 +54,10 @@ export function amt(lang, n) {
 
 export function polite(lang, name) {
   const f = firstName(name);
-  return f ? (S[lang] || en).polite(f) : '';
+  return f ? (S[lang] || S.en).polite(f) : '';
 }
 
-export const sample = lang => (S[lang] || en).sample;
+export const sample = lang => (S[lang] || S.en).sample;
 
 export function speakSummary(lang, g, mt) {
   const t = meetingTotals(g, mt);
